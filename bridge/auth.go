@@ -90,6 +90,13 @@ func parsePub(b64 string) (*ecdsa.PublicKey, error) {
 	return k, nil
 }
 
+// reset forces a reload on the next lookup, so revocation never waits on mtime resolution.
+func (s *deviceStore) reset() {
+	s.mu.Lock()
+	s.byID = nil
+	s.mu.Unlock()
+}
+
 func (s *deviceStore) get(id string) *device {
 	s.mu.Lock()
 	defer s.mu.Unlock()

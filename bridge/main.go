@@ -27,6 +27,10 @@ func main() {
 		devicesCmd(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "panic" {
+		panicCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "pair" {
 		pairCmd(os.Args[2:])
 		return
@@ -68,7 +72,7 @@ func main() {
 		h: herdr{*sock}, devices: &deviceStore{path: *devs}, now: time.Now,
 		log:      slog.New(slog.NewJSONHandler(af, nil)),
 		authFail: newBucket(0.2, 10), reads: map[string]*bucket{}, writes: map[string]*bucket{},
-		noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5),
+		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5),
 	}
 	srv := &http.Server{
 		Addr: *addr, Handler: s.routes(),
