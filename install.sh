@@ -16,7 +16,8 @@ case $(uname -m) in
 esac
 case $os in darwin | linux) ;; *) echo "unsupported OS: $os" >&2; exit 1 ;; esac
 
-VERSION=${VERSION:-$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')}
+# The redirect avoids the rate-limited REST API.
+VERSION=${VERSION:-$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" | sed 's|.*/tag/||')}
 [ -n "$VERSION" ] || { echo "could not find a release; set VERSION=vX.Y.Z" >&2; exit 1; }
 
 name=herdr-bridge_${VERSION}_${os}_${arch}
