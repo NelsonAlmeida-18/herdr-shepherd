@@ -54,7 +54,12 @@ func main() {
 	key := fs.String("tls-key", "", "optional TLS key")
 	keepAwake := fs.Bool("keep-awake", false, "prevent idle sleep while the bridge runs (macOS caffeinate; off by default)")
 	noTerminals := fs.Bool("no-terminals", false, "do not expose non-agent panes (shells, editors) as read-only terminals")
+	ntfy := fs.String("ntfy", "", "push alerts to this ntfy topic URL when an agent needs you (https://ntfy.sh/<unguessable-topic>)")
+	ntfyDone := fs.Bool("ntfy-finished", false, "also alert when an agent finishes")
 	fs.Parse(os.Args[1:])
+	if *ntfy != "" {
+		must(validNtfyURL(*ntfy))
+	}
 
 	must(checkBind(*addr, *unsafeBind))
 	must(checkSocket(*sock))
@@ -74,6 +79,9 @@ func main() {
 		Addr: *addr, Handler: s.routes(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 8 << 10,
+	}
+	if *ntfy != "" {
+		go s.watch(*ntfy, *ntfyDone, 3*time.Second)
 	}
 	if *keepAwake {
 		// caffeinate exits by itself when this process does; -i blocks idle sleep, -s also blocks system sleep on AC power.
