@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -269,7 +270,14 @@ func (s *server) readScreen(w http.ResponseWriter, r *http.Request, method, key,
 		herdrFail(w, err)
 		return nil
 	}
-	writeJSON(w, 200, map[string]any{"pane_id": pane, "text": cleanScreen(out.Read.Text), "truncated": out.Read.Truncated, "revision": out.Read.Revision})
+	text := cleanScreen(out.Read.Text)
+	resp := map[string]any{"pane_id": pane, "text": text, "truncated": out.Read.Truncated, "revision": out.Read.Revision}
+	if method == "agent.read" {
+		if p := detectPending(text); p != nil {
+			resp["prompt"] = p
+		}
+	}
+	writeJSON(w, 200, resp)
 	return map[string]any{"pane": pane, "lines": lines}
 }
 
@@ -499,7 +507,7 @@ func checkBind(addr string, force bool) error {
 
 func clip(s string, n int) string {
 	if len(s) > n {
-		return s[:n]
+		return strings.ToValidUTF8(s[:n], "")
 	}
 	return s
 }
