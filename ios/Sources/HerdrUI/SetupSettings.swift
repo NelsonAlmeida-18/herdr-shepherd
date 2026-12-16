@@ -202,6 +202,9 @@ struct SettingsView: View {
                 Text("One Face ID check covers approvals and prompts for this long. Leaving the app always ends it.")
             }
             Section {
+                NavigationLink("Devices & activity") { SecurityView() }
+            } footer: { Text("See paired devices and recent activity, revoke a phone, or cut everyone off.") }
+            Section {
                 DisclosureGroup("Authorized keys (advanced)") {
                     PairingCommands(reader: try? KeyVault.signer(id: KeyVault.readID, createIfMissing: false),
                                     writer: try? KeyVault.signer(id: KeyVault.writeID, createIfMissing: false))
@@ -217,6 +220,6 @@ struct SettingsView: View {
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .confirmationDialog("Forget this computer?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Delete keys and unpair", role: .destructive) { model.reset(); dismiss() }
-        }
+        } message: { Text("Revoke this phone under Devices & activity first so its keys stop working on the computer.") }
     }
 }
