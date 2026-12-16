@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Stop
@@ -87,6 +89,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
     var draft by remember { mutableStateOf("") }
     var lines by remember { mutableIntStateOf(200) }
     var confirmStop by remember { mutableStateOf(false) }
+    val dictation = rememberDictation(onText = { draft = (draft.trim() + " " + it).trim() }, onError = { sendError = it })
 
     suspend fun load() {
         try { screen = client.screen(paneId, lines); updated = System.currentTimeMillis(); problem = null }
@@ -139,7 +142,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                             if (p != null) OptionRows(p, ok) { send(listOf(it)) }
                             else AnswerRow(enabled = ok, onNo = { send(listOf("n")) }, onYes = { send(listOf("y")) })
                         }
-                        Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone,
+                        Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone, dictation = dictation,
                             onSend = { send(text = draft) }, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })
                         UnlockChip()
                     }
@@ -215,7 +218,7 @@ private fun AnswerRow(enabled: Boolean, onNo: () -> Unit, onYes: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, working: Boolean, enabled: Boolean,
+private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, working: Boolean, enabled: Boolean, dictation: Dictation?,
                      onSend: () -> Unit, onKey: (String) -> Unit, onStop: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -236,6 +239,10 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, wo
                 disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+        if (dictation != null) IconButton(onClick = dictation.toggle, enabled = enabled && !busy) {
+            Icon(if (dictation.listening) Icons.Filled.Mic else Icons.Filled.MicNone, contentDescription = if (dictation.listening) "Stop dictating" else "Dictate",
+                tint = if (dictation.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        }
         if (busy) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
         else IconButton(onClick = onSend, enabled = enabled && draft.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = MaterialTheme.colorScheme.primary) }
     }
