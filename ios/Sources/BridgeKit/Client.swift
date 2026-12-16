@@ -108,11 +108,31 @@ public struct BridgeClient: Sendable {
         try await write("/v1/agents/\(pane)/prompt", ["text": text, "revision": revision])
     }
 
-    private func write(_ path: String, _ json: [String: Any]) async throws {
+    public func devices() async throws -> [DeviceInfo] {
+        struct R: Decodable { let devices: [DeviceInfo] }
+        return try await send(request("GET", "/v1/devices", signer: reader), as: R.self).devices
+    }
+
+    public func audit(limit: Int = 50) async throws -> [AuditEntry] {
+        struct R: Decodable { let entries: [AuditEntry] }
+        return try await send(request("GET", "/v1/audit", query: [URLQueryItem(name: "limit", value: String(limit))], signer: reader), as: R.self).entries
+    }
+
+    /// Removes the device and its read/write sibling.
+    public func revoke(_ id: String) async throws {
+        try await write("/v1/devices/\(id)", method: "DELETE")
+    }
+
+    /// Revokes every device. Re-pairing needs the computer.
+    public func panic() async throws {
+        try await write("/v1/panic", ["confirm": "panic"])
+    }
+
+    private func write(_ path: String, _ json: [String: Any]? = nil, method: String = "POST") async throws {
         guard let writer else { throw BridgeError.forbidden }
-        struct R: Decodable { let status: String }
-        let body = try JSONSerialization.data(withJSONObject: json)
-        _ = try await send(request("POST", path, body: body, signer: writer), as: R.self)
+        struct R: Decodable {}
+        let body = try json.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
+        _ = try await send(request(method, path, body: body, signer: writer), as: R.self)
     }
 
     public enum Event: Sendable { case opened, changed }

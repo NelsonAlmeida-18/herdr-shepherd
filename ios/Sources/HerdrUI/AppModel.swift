@@ -91,7 +91,7 @@ public final class AppModel {
         questions = questions.filter { q in blocked.contains { $0.id == q.key } }
         for a in blocked where Date().timeIntervalSince(questionFetchedAt[a.id] ?? .distantPast) > 2 {
             questionFetchedAt[a.id] = Date()
-            if let s = try? await client.screen(a.paneId) { questions[a.id] = s.text.tail(2) }
+            if let s = try? await client.screen(a.paneId) { questions[a.id] = s.prompt.flatMap { $0.question.isEmpty ? nil : $0.question } ?? s.text.tail(2) }
         }
     }
 }

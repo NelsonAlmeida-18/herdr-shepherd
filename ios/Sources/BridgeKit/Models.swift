@@ -38,6 +38,38 @@ public struct Screen: Codable, Sendable {
     public let text: String
     public let truncated: Bool
     public let revision: UInt64
+    public let prompt: Prompt?
+}
+
+/// The agent's own numbered menu, detected by the bridge. `key` is the digit to send.
+public struct Prompt: Codable, Sendable {
+    public let question: String
+    public let context: String?
+    public let options: [PromptOption]
+}
+
+public struct PromptOption: Codable, Identifiable, Hashable, Sendable {
+    public var id: String { key }
+    public let key: String
+    public let label: String
+}
+
+public struct DeviceInfo: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public let scope: String
+    public let `self`: Bool
+    /// Both keys of one phone share this name.
+    public var name: String { id.replacingOccurrences(of: #"-(read|write)$"#, with: "", options: .regularExpression) }
+}
+
+public struct AuditEntry: Codable, Identifiable, Hashable, Sendable {
+    public var id: String { (time ?? "") + (key ?? "") + (path ?? "") + msg }
+    public let time: String?
+    public let msg: String
+    public let key: String?
+    public let method: String?
+    public let path: String?
+    public let status: Int?
 }
 
 public enum BridgeError: Error, Equatable, LocalizedError {

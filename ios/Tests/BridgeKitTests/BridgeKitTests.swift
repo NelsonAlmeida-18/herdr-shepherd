@@ -67,6 +67,24 @@ import Testing
         }
     }
 
+    @Test func decodesPromptAndAdminPayloads() throws {
+        let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
+        let sc = try d.decode(Screen.self, from: Data(#"{"pane_id":"p","text":"t","truncated":false,"revision":3,"prompt":{"question":"Proceed?","options":[{"key":"1","label":"Yes"},{"key":"3","label":"No"}]}}"#.utf8))
+        #expect(sc.prompt?.options.map(\.key) == ["1", "3"])
+        #expect(try d.decode(Screen.self, from: Data(#"{"pane_id":"p","text":"t","truncated":false,"revision":3}"#.utf8)).prompt == nil)
+        let dev = try d.decode(DeviceInfo.self, from: Data(#"{"id":"iphone-1a2b-write","scope":"write","self":true}"#.utf8))
+        #expect(dev.name == "iphone-1a2b" && dev.`self`)
+    }
+
+    @Test func adminCallsUseTheWriteKey() async throws {
+        let (c, w) = try client()
+        let r = try await c.request("DELETE", "/v1/devices/iphone-1a2b-read", signer: w)
+        #expect(r.httpMethod == "DELETE" && r.value(forHTTPHeaderField: "X-Key-Id") == "phone-write")
+        let ro = try BridgeClient(base: URL(string: "https://x.ts.net")!, reader: w, writer: nil)
+        await #expect(throws: BridgeError.forbidden) { try await ro.panic() }
+        await #expect(throws: BridgeError.forbidden) { try await ro.revoke("x") }
+    }
+
     @Test func pairingOfferParsing() {
         let t = "0123456789abcdefghijkl"
         let ok = "herdrbridge://pair?u=https%3A%2F%2Fmac.tailnet.ts.net&t=\(t)"
