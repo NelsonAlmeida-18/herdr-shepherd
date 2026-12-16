@@ -58,7 +58,7 @@ func installCmd(args []string) {
 
 	must(os.MkdirAll(filepath.Dir(plistPath()), 0o755))
 	must(os.WriteFile(plistPath(), []byte(plist), 0o600)) // may hold the ntfy topic
-	must(os.Chmod(plistPath(), 0o600)) // WriteFile keeps the mode of an existing file
+	must(os.Chmod(plistPath(), 0o600))                    // WriteFile keeps the mode of an existing file
 	// bootout first so re-running install picks up changed flags
 	exec.Command("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", os.Getuid(), launchLabel)).Run()
 	out, err := exec.Command("launchctl", "bootstrap", fmt.Sprintf("gui/%d", os.Getuid()), plistPath()).CombinedOutput()
