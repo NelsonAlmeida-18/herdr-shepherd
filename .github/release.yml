@@ -1,0 +1,15 @@
+changelog:
+  exclude:
+    labels: [skip-changelog]
+    authors: [dependabot]
+  categories:
+    - title: "Security"
+      labels: [security]
+    - title: "Features"
+      labels: [enhancement, feature]
+    - title: "Fixes"
+      labels: [bug, fix]
+    - title: "Docs and tooling"
+      labels: [documentation, ci, chore]
+    - title: "Other changes"
+      labels: ["*"]

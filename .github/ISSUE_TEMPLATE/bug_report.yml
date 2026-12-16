@@ -1,0 +1,15 @@
+name: Bug report
+description: Something is broken
+labels: [bug]
+body:
+  - type: dropdown
+    id: part
+    attributes: { label: Component, options: [Bridge, iOS app, Android app, Install/pairing, Docs] }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "Steps, expected vs actual. Do not paste pairing codes, tokens or audit logs with private data." }
+    validations: { required: true }
+  - type: input
+    id: ver
+    attributes: { label: Versions, placeholder: "bridge vX, herdr 0.9.x, iOS 18 / Android 15" }
