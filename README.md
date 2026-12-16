@@ -21,6 +21,7 @@ phone app ──HTTPS over Tailscale──▶ herdr-bridge (loopback) ──unix
 - See every agent and which ones need you, with the question they are asking.
 - Answer with the agent's **own options** ("Yes", "Yes, and don't ask again", "No") or type a message.
 - Read the live screen, the chat history, the git diff and the files an agent changed (images, markdown, HTML with JS off).
+- Dictate a message with the mic button. Recognition is on-device only (audio never leaves the phone) and the text waits in the box for you to check before you send it.
 - View non-agent terminals read-only.
 - Get a push alert when an agent is blocked (optional, via [ntfy](https://ntfy.sh)).
 - See paired devices and recent activity, revoke a phone, or hit **panic** to cut every device off.
@@ -63,6 +64,7 @@ Residual risks you should know about:
 - An agent that was prompt-injected can *ask* you to approve something harmful. The stale-screen guard stops races, not persuasion.
 - Redaction of secrets in terminal output is best-effort.
 - Android's Keystore key stays usable for up to 5 minutes after any unlock (a platform limit), so "every action" is weaker than on iOS.
+- Dictation needs an on-device speech model: on iOS, the dictation language downloaded in Settings → General → Keyboard; on Android 12+, an on-device recognizer (e.g. Google offline speech). Without one the mic button is hidden (Android) or explains why (iOS); the keyboard's own mic still works.
 - Anyone on your tailnet who sees a QR within its 5 minutes can enroll. Use Tailscale ACLs and don't screen-share it.
 
 Full findings, test results and what is not yet verified on real hardware: [docs/design-and-findings.md](docs/design-and-findings.md). Report vulnerabilities per [SECURITY.md](SECURITY.md).

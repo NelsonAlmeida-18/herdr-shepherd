@@ -13,6 +13,7 @@ struct AgentDetailView: View {
     @State private var confirmInterrupt = false
     @State private var sentCount = 0
     @State private var lines = 200
+    @State private var dictation = Dictation()
 
     private var current: Agent { model.agents.first { $0.id == agent.id } ?? agent }
     private var gone: Bool { !model.agents.contains { $0.id == agent.id } && model.loaded }
@@ -43,6 +44,8 @@ struct AgentDetailView: View {
             }
         }
         .sensoryFeedback(.success, trigger: sentCount)
+        .onDisappear { dictation.stop() }
+        .onChange(of: dictation.error) { _, e in if let e { problem = e } }
         .confirmationDialog("Interrupt this agent?", isPresented: $confirmInterrupt, titleVisibility: .visible) {
             Button("Send Ctrl-C", role: .destructive) { send(["ctrl+c"]) }
         } message: { Text("This stops what the agent is doing right now.") }
@@ -133,6 +136,15 @@ struct AgentDetailView: View {
                 .lineLimit(1...4)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            if dictation.available {
+                Button { dictation.toggle(base: draft) { draft = $0 } } label: {
+                    Label(dictation.listening ? "Stop dictating" : "Dictate", systemImage: dictation.listening ? "mic.fill" : "mic")
+                        .labelStyle(.iconOnly).font(.title2)
+                        .foregroundStyle(dictation.listening ? Color.red : Color.accentColor)
+                        .symbolEffect(.pulse, isActive: dictation.listening)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+            }
             Button { send(text: draft) } label: {
                 if busy { ProgressView() } else { Label("Send", systemImage: "arrow.up.circle.fill").labelStyle(.iconOnly).font(.largeTitle) }
             }
@@ -185,6 +197,7 @@ struct AgentDetailView: View {
 
     private func send(_ keys: [String]? = nil, text: String? = nil) {
         guard let client = model.client, let rev = screen?.revision else { return }
+        dictation.stop()
         busy = true; problem = nil
         Task {
             defer { busy = false }

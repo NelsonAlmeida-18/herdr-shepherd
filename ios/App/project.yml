@@ -21,6 +21,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Herdr
         INFOPLIST_KEY_NSFaceIDUsageDescription: Authorize actions on your agents.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code shown on your computer.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictate messages to your agents. Audio is processed on this phone only.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turn your voice into text on this phone. Nothing is sent to Apple.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         CODE_SIGN_IDENTITY: "-"
