@@ -56,6 +56,7 @@ type server struct {
 	noTerminals bool // hide read-only plain panes (shells, editors)
 
 	pairingPath string
+	auditPath   string
 	enrollMu    sync.Mutex
 	enrollRate  *bucket
 }
@@ -80,6 +81,10 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/events", s.guard(scopeRead, s.events))
 	mux.HandleFunc("POST /v1/agents/{target}/prompt", s.guard(scopeWrite, s.prompt))
 	mux.HandleFunc("POST /v1/agents/{target}/keys", s.guard(scopeWrite, s.keys))
+	mux.HandleFunc("GET /v1/devices", s.guard(scopeRead, s.listDevices))
+	mux.HandleFunc("DELETE /v1/devices/{target}", s.guard(scopeWrite, s.revokeDevice))
+	mux.HandleFunc("GET /v1/audit", s.guard(scopeRead, s.audit))
+	mux.HandleFunc("POST /v1/panic", s.guard(scopeWrite, s.panic))
 	return mux
 }
 
