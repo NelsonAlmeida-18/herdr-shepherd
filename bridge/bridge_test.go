@@ -132,7 +132,7 @@ func newEnv(t *testing.T) *env {
 	e.writeDevices(t, []device{{ID: "r", Scope: "read", Pub: pubB64(e.read)}, {ID: "w", Scope: "write", Pub: pubB64(e.write)}})
 	e.srv = &server{h: herdr{sock}, devices: &deviceStore{path: e.devFile}, now: func() time.Time { return e.now },
 		log: slog.New(slog.NewJSONHandler(io.Discard, nil)), authFail: newBucket(100, 100), reads: map[string]*bucket{}, writes: map[string]*bucket{},
-		pairingPath: filepath.Join(filepath.Dir(e.devFile), "pairing.json"), enrollRate: newBucket(100, 100)}
+		auditPath: filepath.Join(filepath.Dir(e.devFile), "audit.log"), pairingPath: filepath.Join(filepath.Dir(e.devFile), "pairing.json"), enrollRate: newBucket(100, 100)}
 	e.ts = httptest.NewServer(e.srv.routes())
 	t.Cleanup(e.ts.Close)
 	return e
@@ -600,5 +600,67 @@ not json
 	fakeAgent = "codex"
 	if code, _ = get("/v1/agents/w1:p1/transcript"); code != 404 {
 		t.Fatal("unsupported agent", code)
+	}
+}
+
+func TestDeviceAdmin(t *testing.T) {
+	e := newEnv(t)
+	e.writeDevices(t, []device{
+		{ID: "r", Scope: "read", Pub: pubB64(e.read)}, {ID: "w", Scope: "write", Pub: pubB64(e.write)},
+		{ID: "ph-1a2b-read", Scope: "read", Pub: pubB64(e.read)}, {ID: "ph-1a2b-write", Scope: "write", Pub: pubB64(e.write)},
+	})
+	if c, b := e.do(t, "GET", "/v1/devices", opts{id: "r", key: e.read}); c != 200 || !strings.Contains(b, "ph-1a2b-write") || strings.Contains(b, "pub") {
+		t.Fatalf("list: %d %s", c, b)
+	}
+	if c, _ := e.do(t, "DELETE", "/v1/devices/ph-1a2b-read", opts{id: "r", key: e.read}); c != 403 {
+		t.Fatalf("read key must not revoke: %d", c)
+	}
+	if c, _ := e.do(t, "DELETE", "/v1/devices/nope", opts{id: "w", key: e.write}); c != 404 {
+		t.Fatalf("unknown id: %d", c)
+	}
+	if c, b := e.do(t, "DELETE", "/v1/devices/ph-1a2b-read", opts{id: "w", key: e.write}); c != 200 || !strings.Contains(b, "ph-1a2b-write") {
+		t.Fatalf("revoke pair: %d %s", c, b)
+	}
+	if _, b := e.do(t, "GET", "/v1/devices", opts{id: "r", key: e.read}); strings.Contains(b, "ph-1a2b") {
+		t.Fatalf("still listed: %s", b)
+	}
+}
+
+func TestPanic(t *testing.T) {
+	e := newEnv(t)
+	os.WriteFile(e.srv.pairingPath, []byte("{}"), 0o600)
+	if c, _ := e.do(t, "POST", "/v1/panic", opts{id: "r", key: e.read, body: `{"confirm":"panic"}`}); c != 403 {
+		t.Fatalf("read key: %d", c)
+	}
+	if c, _ := e.do(t, "POST", "/v1/panic", opts{id: "w", key: e.write, body: `{}`}); c != 400 {
+		t.Fatalf("missing confirm: %d", c)
+	}
+	if c, _ := e.do(t, "POST", "/v1/panic", opts{id: "w", key: e.write, body: `{"confirm":"panic"}`}); c != 200 {
+		t.Fatalf("panic: %d", c)
+	}
+	for _, o := range []opts{{id: "w", key: e.write}, {id: "r", key: e.read}} {
+		if c, _ := e.do(t, "GET", "/v1/agents", o); c != 401 {
+			t.Fatalf("%s still authorised after panic: %d", o.id, c)
+		}
+	}
+	if _, err := os.Stat(e.srv.pairingPath); err == nil {
+		t.Fatal("pairing offer survived panic")
+	}
+}
+
+func TestAuditTail(t *testing.T) {
+	e := newEnv(t)
+	if c, b := e.do(t, "GET", "/v1/audit", opts{id: "r", key: e.read}); c != 200 || !strings.Contains(b, "[]") {
+		t.Fatalf("missing file: %d %s", c, b)
+	}
+	var sb strings.Builder
+	for i := 0; i < 5; i++ {
+		fmt.Fprintf(&sb, `{"time":"t%d","msg":"request","key":"r","path":"/v1/agents","status":200,"secret":"x"}`+"\n", i)
+	}
+	sb.WriteString("not json\n")
+	os.WriteFile(e.srv.auditPath, []byte(sb.String()), 0o600)
+	_, b := e.do(t, "GET", "/v1/audit?limit=2", opts{id: "r", key: e.read})
+	if !strings.Contains(b, `"t4"`) || !strings.Contains(b, `"t3"`) || strings.Contains(b, `"t2"`) || strings.Contains(b, "secret") {
+		t.Fatalf("tail/limit/allowlist: %s", b)
 	}
 }
