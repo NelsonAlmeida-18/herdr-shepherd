@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.AuthWindow
 import dev.herdrmobile.bridge.BridgeException
+import dev.herdrmobile.bridge.Prompt
+import dev.herdrmobile.bridge.PromptOption
 import dev.herdrmobile.bridge.Screen
 import dev.herdrmobile.bridge.Status
 import dev.herdrmobile.friendly
@@ -131,7 +133,12 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                         }
                     } else {
                         // Only offered while the agent is waiting: a stray "y" sent to an idle agent would be typed into its prompt.
-                        if (status == Status.Blocked) AnswerRow(enabled = !busy && screen != null && !gone, onNo = { send(listOf("n")) }, onYes = { send(listOf("y")) })
+                        if (status == Status.Blocked) {
+                            val p = screen?.prompt
+                            val ok = !busy && screen != null && !gone
+                            if (p != null) OptionRows(p, ok) { send(listOf(it)) }
+                            else AnswerRow(enabled = ok, onNo = { send(listOf("n")) }, onYes = { send(listOf("y")) })
+                        }
                         Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone,
                             onSend = { send(text = draft) }, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })
                         UnlockChip()
@@ -174,6 +181,24 @@ private fun StatusStrip(status: Status, updated: Long, gone: Boolean, problem: S
         if (gone) Text("This agent has exited.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/** The agent's own choices. Each button sends that option's digit, so "Yes, and don't ask again" is reachable. */
+@Composable
+private fun OptionRows(p: Prompt, enabled: Boolean, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (p.question.isNotBlank()) Text(p.question, style = MaterialTheme.typography.titleSmall, maxLines = 4)
+        p.options.forEachIndexed { i, o ->
+            val primary = i == 0
+            (if (primary) Button(onClick = { onPick(o.key) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { OptionLabel(o) }
+            else OutlinedButton(onClick = { onPick(o.key) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { OptionLabel(o) })
+        }
+    }
+}
+
+@Composable
+private fun OptionLabel(o: PromptOption) {
+    Text("${o.key}  ${o.label}", maxLines = 2, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable

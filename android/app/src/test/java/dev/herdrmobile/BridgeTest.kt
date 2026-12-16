@@ -2,7 +2,10 @@ package dev.herdrmobile
 
 import dev.herdrmobile.bridge.BridgeClient
 import dev.herdrmobile.bridge.BridgeException
+import dev.herdrmobile.bridge.BridgeJson
+import dev.herdrmobile.bridge.DeviceList
 import dev.herdrmobile.bridge.DiffKind
+import dev.herdrmobile.bridge.Screen
 import dev.herdrmobile.bridge.PairingOffer
 import dev.herdrmobile.bridge.RequestSigner
 import dev.herdrmobile.bridge.SoftwareSigner
@@ -117,5 +120,25 @@ class BridgeTest {
     @Test fun readOnlyClientCannotWrite(): Unit = runBlocking {
         val c = BridgeClient(BridgeClient.checkBase("https://x.ts.net"), signer("r"), null)
         try { c.sendKeys(listOf("y"), "p", 1); fail() } catch (e: BridgeException) { assertEquals(BridgeException.Kind.Forbidden, e.kind) }
+    }
+
+    @Test fun decodesPromptAndAdminPayloads() {
+        val sc = BridgeJson.decodeFromString<Screen>("""{"pane_id":"p","text":"t","revision":3,"prompt":{"question":"Do you want to proceed?","options":[{"key":"1","label":"Yes"},{"key":"3","label":"No"}]}}""")
+        assertEquals(listOf("1", "3"), sc.prompt!!.options.map { it.key })
+        assertNull(BridgeJson.decodeFromString<Screen>("""{"pane_id":"p","text":"t","revision":3}""").prompt)
+        val d = BridgeJson.decodeFromString<DeviceList>("""{"devices":[{"id":"pixel-1a2b-write","scope":"write","self":true}]}""").devices.single()
+        assertEquals("pixel-1a2b", d.name)
+    }
+
+    @Test fun adminCallsAreSignedWithTheWriteKey(): Unit = runBlocking {
+        MockWebServer().use { srv ->
+            srv.enqueue(MockResponse().setBody("""{"revoked":["x"]}"""))
+            srv.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
+            val c = BridgeClient(BridgeClient.checkBase(srv.url("/").toString()), signer("p-read"), signer("p-write"))
+            c.revoke("pixel-1a2b-read"); c.panic()
+            val rev = srv.takeRequest(); val pan = srv.takeRequest()
+            assertEquals("DELETE", rev.method); assertEquals("/v1/devices/pixel-1a2b-read", rev.path); assertEquals("p-write", rev.getHeader("X-Key-Id"))
+            assertEquals("POST /v1/panic", pan.method + " " + pan.path); assertEquals("""{"confirm":"panic"}""", pan.body.readUtf8())
+        }
     }
 }

@@ -78,7 +78,8 @@ fun HerdrApp(model: AppModel) {
         composable("file/{pane}?path={path}", listOf(pane, navArgument("path") { type = NavType.StringType })) { e ->
             FileScreen(model, e.arguments!!.getString("pane")!!, e.arguments!!.getString("path")!!) { nav.popBackStack() }
         }
-        composable("settings") { SettingsScreen(model) { nav.popBackStack() } }
+        composable("settings") { SettingsScreen(model, { nav.popBackStack() }, { nav.navigate("security") }) }
+        composable("security") { SecurityScreen(model) { nav.popBackStack() } }
     }
 }
 

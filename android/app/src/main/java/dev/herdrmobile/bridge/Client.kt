@@ -54,6 +54,15 @@ class BridgeClient(
         post(buildJsonObject { put("text", text); put("revision", revision) }, "v1", "agents", pane, "prompt")
     }
 
+    suspend fun devices() = get<DeviceList>("v1", "devices").devices
+    suspend fun audit(limit: Int = 50) = get<AuditList>("v1", "audit", query = listOf("limit" to limit.toString())).entries
+
+    /** Removes the device and its read/write sibling. */
+    suspend fun revoke(id: String) = write("DELETE", ByteArray(0), "v1", "devices", id)
+
+    /** Revokes every device. Re-pairing needs the computer. */
+    suspend fun panic() = write("POST", """{"confirm":"panic"}""".toByteArray(), "v1", "panic")
+
     /** One item per SSE `data:` line; the first emission is the connection opening. */
     fun events(): Flow<Boolean> = callbackFlow {
         val req = build("GET", listOf("v1", "events"), emptyList(), ByteArray(0), reader)
@@ -95,9 +104,11 @@ class BridgeClient(
     private suspend inline fun <reified T> get(vararg path: String, query: List<Pair<String, String>> = emptyList()): T =
         decode(send(build("GET", path.toList(), query, ByteArray(0), reader)), serializer())
 
-    private suspend fun post(body: JsonObject, vararg path: String) {
+    private suspend fun post(body: JsonObject, vararg path: String) = write("POST", body.toString().toByteArray(), *path)
+
+    private suspend fun write(method: String, body: ByteArray, vararg path: String) {
         val w = writer ?: throw BridgeException(BridgeException.Kind.Forbidden, "This device has read-only access.")
-        send(build("POST", path.toList(), emptyList(), body.toString().toByteArray(), w))
+        send(build(method, path.toList(), emptyList(), body, w))
     }
 
     private suspend fun send(req: Request): String = withContext(Dispatchers.IO) {

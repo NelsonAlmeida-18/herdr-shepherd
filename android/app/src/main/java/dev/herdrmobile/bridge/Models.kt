@@ -38,7 +38,29 @@ data class Terminal(val paneId: String, val cwd: String? = null, val title: Stri
 }
 
 @Serializable
-data class Screen(val paneId: String, val text: String, val truncated: Boolean = false, val revision: Long)
+data class Screen(val paneId: String, val text: String, val truncated: Boolean = false, val revision: Long, val prompt: Prompt? = null)
+
+/** The agent's own numbered menu, detected by the bridge. `key` is the digit to send. */
+@Serializable
+data class Prompt(val question: String = "", val context: String = "", val options: List<PromptOption> = emptyList())
+
+@Serializable
+data class PromptOption(val key: String, val label: String)
+
+@Serializable
+data class DeviceInfo(val id: String, val scope: String, val self: Boolean = false) {
+    /** Both keys of one phone share this name. */
+    val name get() = id.removeSuffix("-read").removeSuffix("-write")
+}
+
+@Serializable
+data class DeviceList(val devices: List<DeviceInfo>)
+
+@Serializable
+data class AuditEntry(val time: String? = null, val msg: String = "", val key: String? = null, val method: String? = null, val path: String? = null, val status: Int? = null)
+
+@Serializable
+data class AuditList(val entries: List<AuditEntry>)
 
 @Serializable
 data class ChangedFile(val path: String, val status: String)
