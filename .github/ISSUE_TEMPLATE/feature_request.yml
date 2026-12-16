@@ -1,0 +1,11 @@
+name: Feature request
+description: An idea to make this better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes: { label: What would you like to do from your phone? }
+    validations: { required: true }
+  - type: textarea
+    id: risk
+    attributes: { label: Security angle, description: "What new access would this need?" }
