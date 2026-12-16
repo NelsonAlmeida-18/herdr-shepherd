@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// version is stamped at release time: -ldflags "-X main.version=v1.2.3".
+var version = "dev"
+
 func configDir() string {
 	return filepath.Join(os.Getenv("HOME"), ".config", "herdr-bridge")
 }
@@ -30,6 +33,10 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "install" {
 		installCmd(os.Args[2:])
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
+		fmt.Println("herdr-bridge", version)
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "uninstall" {
