@@ -84,9 +84,26 @@ struct AgentDetailView: View {
         .background(.bar)
     }
 
-    /// Only offered while the agent is waiting: a stray "y" sent to an idle agent would be typed into its prompt.
-    private var answerRow: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    /// Only offered while the agent is waiting: a stray key sent to an idle agent would be typed into its prompt.
+    /// Uses the agent's own options when the bridge found a menu, so "Yes, and don't ask again" is reachable.
+    @ViewBuilder private var answerRow: some View {
+        if let p = screen?.prompt {
+            VStack(alignment: .leading, spacing: 8) {
+                if !p.question.isEmpty { Text(p.question).font(.subheadline.weight(.semibold)).lineLimit(4) }
+                ForEach(Array(p.options.enumerated()), id: \.element.id) { i, o in
+                    let label = HStack(alignment: .firstTextBaseline) {
+                        Text(o.key).font(.body.monospacedDigit().weight(.semibold))
+                        Text(o.label).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }.frame(minHeight: 32)
+                    if i == 0 {
+                        Button { send([o.key]) } label: { label }.buttonStyle(.borderedProminent)
+                    } else {
+                        Button { send([o.key]) } label: { label }.buttonStyle(.bordered)
+                    }
+                }
+            }
+        } else {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { answerButtons }
                 VStack(spacing: 10) { answerButtons }
