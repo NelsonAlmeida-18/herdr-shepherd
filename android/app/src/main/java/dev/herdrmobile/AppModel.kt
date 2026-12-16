@@ -125,7 +125,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val now = System.currentTimeMillis()
             if (now - (questionAt[a.paneId] ?: 0) < 2000) continue
             questionAt[a.paneId] = now
-            runCatching { c.screen(a.paneId) }.getOrNull()?.let { questions[a.paneId] = it.text.tail(2) }
+            runCatching { c.screen(a.paneId) }.getOrNull()?.let { questions[a.paneId] = it.prompt?.question?.ifBlank { null } ?: it.text.tail(2) }
         }
     }
 

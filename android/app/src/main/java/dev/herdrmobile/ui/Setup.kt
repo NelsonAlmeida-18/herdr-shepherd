@@ -171,11 +171,10 @@ private fun QrScanner(onCode: (String) -> Unit, onClose: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
+fun SettingsScreen(model: AppModel, onBack: () -> Unit, onSecurity: () -> Unit) {
     val ctx = LocalContext.current
     var ttl by remember { mutableStateOf(AuthWindow.ttl(ctx)) }
     var confirm by remember { mutableStateOf(false) }
-    val vault = model.vault
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -200,20 +199,18 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                 }
                 Text("The window closes when you leave the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Card("Revoke this phone") {
-                val cmd = "herdr-bridge devices rm --id ${vault.writeId}\nherdr-bridge devices rm --id ${vault.readId}"
-                Text("Run on your computer to cut this phone off:", style = MaterialTheme.typography.bodyMedium)
-                Text(cmd, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                OutlinedButton({ (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("revoke", cmd)) }) { Text("Copy commands") }
+            Card("Security") {
+                Text("See paired devices and recent activity, revoke a phone, or cut everyone off.", style = MaterialTheme.typography.bodyMedium)
+                OutlinedButton(onSecurity) { Text("Devices & activity") }
             }
             OutlinedButton({ confirm = true }, Modifier.fillMaxWidth(), colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Forget this computer") }
-            Text("Herdr Mobile 0.1.0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text("Herdr Mobile " + ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Forget this computer?") },
-        text = { Text("This deletes the keys on this phone. Remove them from the computer too (see Revoke) so they stop working there.") },
+        text = { Text("This deletes the keys on this phone. Revoke this phone under Devices & activity first so its keys stop working on the computer.") },
         confirmButton = { TextButton({ confirm = false; model.reset() }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
     )
@@ -223,7 +220,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
 private fun Status_Blocked() = dev.herdrmobile.bridge.Status.Blocked.color
 
 @Composable
-private fun Card(title: String, content: @Composable () -> Unit) {
+internal fun Card(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         content()
