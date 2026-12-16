@@ -1,0 +1,16 @@
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+ios/App/*.xcodeproj/xcuserdata/
+.build/
+DerivedData/
+.DS_Store
+ios/.build/
+ios/App/build/
+**/.swiftpm/
+*.xcuserstate
+android/screenshots/*.tmp
+ios/App/*.xcodeproj/

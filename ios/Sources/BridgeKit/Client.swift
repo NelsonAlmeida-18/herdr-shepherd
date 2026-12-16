@@ -1,0 +1,137 @@
+import Foundation
+
+public struct BridgeClient: Sendable {
+    public let base: URL
+    let reader: any RequestSigner
+    let writer: (any RequestSigner)?
+    let session: URLSession
+
+    public init(base: URL, reader: any RequestSigner, writer: (any RequestSigner)?) throws {
+        try Self.checkBase(base)
+        self.base = base; self.reader = reader; self.writer = writer
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 45 // SSE heartbeats arrive every 20s
+        cfg.waitsForConnectivity = false
+        cfg.httpCookieStorage = nil
+        session = URLSession(configuration: cfg)
+    }
+
+    public var canWrite: Bool { writer != nil }
+
+    /// https only (or loopback for local testing), no path prefix.
+    static func checkBase(_ base: URL) throws {
+        guard let host = base.host, base.path.isEmpty || base.path == "/" else { throw BridgeError.insecureURL }
+        let loopback = ["localhost", "127.0.0.1", "::1"].contains(host)
+        guard base.scheme == "https" || (base.scheme == "http" && loopback) else { throw BridgeError.insecureURL }
+    }
+
+    func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data = Data(),
+                 signer: any RequestSigner, now: Date = Date(), nonce: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")) async throws -> URLRequest {
+        var c = URLComponents()
+        c.percentEncodedPath = path
+        c.queryItems = query.isEmpty ? nil : query
+        let uri = c.percentEncodedPath + (c.percentEncodedQuery.map { "?" + $0 } ?? "")
+        guard let url = URL(string: uri, relativeTo: base) else { throw BridgeError.insecureURL }
+        let ts = Int(now.timeIntervalSince1970)
+        let sig = try await signer.sign(signingString(method: method, requestURI: uri, ts: ts, nonce: nonce, body: body))
+        var r = URLRequest(url: url)
+        r.httpMethod = method
+        if !body.isEmpty { r.httpBody = body; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        r.setValue(signer.keyID, forHTTPHeaderField: "X-Key-Id")
+        r.setValue(String(ts), forHTTPHeaderField: "X-Ts")
+        r.setValue(nonce, forHTTPHeaderField: "X-Nonce")
+        r.setValue(sig.base64EncodedString(), forHTTPHeaderField: "X-Sig")
+        return r
+    }
+
+    private func send<T: Decodable>(_ req: URLRequest, as: T.Type) async throws -> T {
+        let (data, resp): (Data, URLResponse)
+        do { (data, resp) = try await session.data(for: req) } catch { throw BridgeError.offline(error.localizedDescription) }
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw Self.map(code, data) }
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(T.self, from: data)
+    }
+
+    static func map(_ code: Int, _ data: Data) -> BridgeError {
+        let name = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["error"] ?? ""
+        switch (code, name) {
+        case (403, "blocked_file"), (403, "outside_repo"): return .server("This file can't be shown (credentials or outside the repo).")
+        case (401, _): return .unauthorized
+        case (403, _): return .forbidden
+        case (429, _): return .rateLimited
+        case (_, "stale_screen"): return .staleScreen
+        case (_, "agent_blocked"): return .agentBlocked
+        case (404, "no_such_agent"), (404, "no_such_terminal"): return .notAnAgent
+        case (404, "no_transcript"): return .server("The chat history isn't available for this agent yet (only Claude and Copilot sessions are supported).")
+        case (404, "no_repo"): return .server("This agent's folder is not a git repository.")
+        case (413, "too_large"): return .server("This file is too large to preview.")
+        default: return .server(name.isEmpty ? "HTTP \(code)" : name)
+        }
+    }
+
+    public func agents() async throws -> [Agent] {
+        struct R: Decodable { let agents: [Agent] }
+        return try await send(request("GET", "/v1/agents", signer: reader), as: R.self).agents
+    }
+
+    /// The last `limit` messages of the agent's saved conversation (max 500).
+    public func transcript(_ pane: String, limit: Int = 60) async throws -> Transcript {
+        try await send(request("GET", "/v1/agents/\(pane)/transcript", query: [.init(name: "limit", value: String(limit))], signer: reader), as: Transcript.self)
+    }
+
+    public func changes(_ pane: String) async throws -> Changes {
+        try await send(request("GET", "/v1/agents/\(pane)/changes", signer: reader), as: Changes.self)
+    }
+
+    public func file(_ path: String, pane: String) async throws -> FileContent {
+        try await send(request("GET", "/v1/agents/\(pane)/file", query: [.init(name: "path", value: path)], signer: reader), as: FileContent.self)
+    }
+
+    public func terminals() async throws -> [Terminal] {
+        struct R: Decodable { let terminals: [Terminal] }
+        return try await send(request("GET", "/v1/terminals", signer: reader), as: R.self).terminals
+    }
+
+    /// Scrollback is capped at 2000 lines by the bridge.
+    public func screen(_ pane: String, lines: Int = 200, terminal: Bool = false) async throws -> Screen {
+        try await send(request("GET", "/v1/\(terminal ? "terminals" : "agents")/\(pane)/screen", query: [.init(name: "lines", value: String(lines))], signer: reader), as: Screen.self)
+    }
+
+    /// `revision` binds the action to the screen the user actually looked at.
+    public func sendKeys(_ keys: [String], pane: String, revision: UInt64) async throws {
+        try await write("/v1/agents/\(pane)/keys", ["keys": keys, "revision": revision])
+    }
+
+    public func prompt(_ text: String, pane: String, revision: UInt64) async throws {
+        try await write("/v1/agents/\(pane)/prompt", ["text": text, "revision": revision])
+    }
+
+    private func write(_ path: String, _ json: [String: Any]) async throws {
+        guard let writer else { throw BridgeError.forbidden }
+        struct R: Decodable { let status: String }
+        let body = try JSONSerialization.data(withJSONObject: json)
+        _ = try await send(request("POST", path, body: body, signer: writer), as: R.self)
+    }
+
+    public enum Event: Sendable { case opened, changed }
+
+    /// Each (re)connect is freshly signed. The stream finishes when the connection drops.
+    public func events() -> AsyncThrowingStream<Event, Error> {
+        AsyncThrowingStream { cont in
+            let task = Task {
+                do {
+                    let req = try await request("GET", "/v1/events", signer: reader)
+                    let (bytes, resp) = try await session.bytes(for: req)
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                    guard code == 200 else { throw Self.map(code, Data()) }
+                    cont.yield(.opened)
+                    for try await line in bytes.lines where line.hasPrefix("data:") { cont.yield(.changed) }
+                    cont.finish()
+                } catch { cont.finish(throwing: error) }
+            }
+            cont.onTermination = { _ in task.cancel() }
+        }
+    }
+}

@@ -1,0 +1,263 @@
+package dev.herdrmobile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Difference
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import dev.herdrmobile.AppModel
+import dev.herdrmobile.AuthWindow
+import dev.herdrmobile.bridge.BridgeException
+import dev.herdrmobile.bridge.Screen
+import dev.herdrmobile.bridge.Status
+import dev.herdrmobile.friendly
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onChat: () -> Unit, onChanges: () -> Unit) {
+    val client = model.client ?: return
+    val scope = rememberCoroutineScope()
+    val agent = model.agents.firstOrNull { it.paneId == paneId }
+    val status = agent?.status ?: Status.Unknown
+    val gone = model.loaded && agent == null
+
+    var screen by remember { mutableStateOf<Screen?>(null) }
+    var updated by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var sendError by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var lines by remember { mutableIntStateOf(200) }
+    var confirmStop by remember { mutableStateOf(false) }
+
+    suspend fun load() {
+        try { screen = client.screen(paneId, lines); updated = System.currentTimeMillis(); problem = null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
+    }
+
+    LaunchedEffect(paneId, lines) {
+        while (true) { load(); delay(if (model.agents.firstOrNull { it.paneId == paneId }?.status == Status.Working) 1000 else 2000) }
+    }
+
+    fun send(keys: List<String>? = null, text: String? = null) {
+        val rev = screen?.revision ?: return
+        busy = true; sendError = null
+        scope.launch {
+            try {
+                keys?.let { client.sendKeys(it, paneId, rev) }
+                text?.let { client.prompt(it, paneId, rev); draft = "" }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { sendError = e.friendly() }
+            busy = false
+            load(); model.refresh()
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(agent?.displayName ?: "Agent") },
+                navigationIcon = { BackButton(onBack) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                actions = {
+                    IconButton(onClick = onChat) { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat history") }
+                    IconButton(onClick = onChanges) { Icon(Icons.Filled.Difference, contentDescription = "Changes") }
+                },
+            )
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) {
+                Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!client.canWrite) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.Lock, null, Modifier.size(18.dp))
+                            Text("Read-only. Pair the write key in Settings to answer agents.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        // Only offered while the agent is waiting: a stray "y" sent to an idle agent would be typed into its prompt.
+                        if (status == Status.Blocked) AnswerRow(enabled = !busy && screen != null && !gone, onNo = { send(listOf("n")) }, onYes = { send(listOf("y")) })
+                        Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone,
+                            onSend = { send(text = draft) }, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })
+                        UnlockChip()
+                    }
+                }
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            StatusStrip(status, updated, gone, sendError ?: problem)
+            val scroll = rememberScrollState()
+            LaunchedEffect(screen?.text) { scroll.scrollTo(scroll.maxValue) }
+            Column(Modifier.weight(1f).verticalScroll(scroll)) {
+                ScreenCard(screen?.text.orEmpty(), older = screen?.truncated == true && lines < MAX_LINES) { lines = (lines * 3).coerceAtMost(MAX_LINES) }
+            }
+        }
+    }
+
+    if (confirmStop) AlertDialog(
+        onDismissRequest = { confirmStop = false },
+        title = { Text("Interrupt this agent?") }, text = { Text("This stops what the agent is doing right now.") },
+        confirmButton = { TextButton(onClick = { confirmStop = false; send(listOf("ctrl+c")) }) { Text("Send Ctrl-C", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun StatusStrip(status: Status, updated: Long, gone: Boolean, problem: String?) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    val age = ((now - updated) / 1000).toInt()
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusPill(status)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                Text(if (age < 6) "Live" else "Updated ${age}s ago", style = MaterialTheme.typography.labelMedium,
+                    color = if (age < 15) MaterialTheme.colorScheme.onSurfaceVariant else Status.Blocked.color)
+            }
+        }
+        if (gone) Text("This agent has exited.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun AnswerRow(enabled: Boolean, onNo: () -> Unit, onYes: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = onNo, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Icon(Icons.Filled.Close, null, Modifier.size(18.dp)); Text("  No")
+        }
+        Button(onClick = onYes, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Icon(Icons.Filled.Check, null, Modifier.size(18.dp)); Text("  Yes")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, working: Boolean, enabled: Boolean,
+                     onSend: () -> Unit, onKey: (String) -> Unit, onStop: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column {
+            IconButton(onClick = { menu = true }, enabled = enabled && !busy) { Icon(Icons.Filled.Keyboard, contentDescription = "More keys") }
+            DropdownMenu(menu, { menu = false }) {
+                listOf("Return" to "enter", "Escape" to "esc", "Choose 1" to "1", "Choose 2" to "2", "Choose 3" to "3", "Up" to "up", "Down" to "down", "Tab" to "tab").forEach { (label, key) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onKey(key) })
+                }
+                DropdownMenuItem(text = { Text("Interrupt (Ctrl-C)", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onStop() })
+            }
+        }
+        if (working) IconButton(onClick = onStop, enabled = enabled) { Icon(Icons.Filled.Stop, contentDescription = "Stop the agent", tint = MaterialTheme.colorScheme.error) }
+        TextField(
+            draft, onDraft, Modifier.weight(1f), placeholder = { Text("Message the agent") }, maxLines = 4, enabled = enabled,
+            shape = RoundedCornerShape(24.dp),
+            colors = TextFieldDefaults.colors(focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        if (busy) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+        else IconButton(onClick = onSend, enabled = enabled && draft.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = MaterialTheme.colorScheme.primary) }
+    }
+}
+
+/** Shows the approval window the user opened, with a way to close it early. */
+@Composable
+private fun UnlockChip() {
+    val until by AuthWindow.unlockedUntil.collectAsState()
+    var left by remember { mutableIntStateOf(0) }
+    LaunchedEffect(until) { while (true) { left = AuthWindow.remainingSeconds(); delay(500) } }
+    if (left > 0) {
+        OutlinedButton(onClick = { AuthWindow.lockNow() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp)) {
+            Icon(Icons.Filled.LockOpen, null, Modifier.size(16.dp))
+            Text("  Approvals unlocked %d:%02d · Lock".format(left / 60, left % 60), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TerminalScreen(model: AppModel, paneId: String, onBack: () -> Unit) {
+    val client = model.client ?: return
+    val term = model.terminals.firstOrNull { it.paneId == paneId }
+    var screen by remember { mutableStateOf<Screen?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var lines by remember { mutableIntStateOf(200) }
+    LaunchedEffect(paneId, lines) {
+        while (true) {
+            try { screen = client.screen(paneId, lines, terminal = true); problem = null }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
+            delay(1000)
+        }
+    }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { TopAppBar(title = { Text(term?.displayName ?: "Terminal") }, navigationIcon = { BackButton(onBack) },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Text(problem ?: "Read-only: the bridge has no input route for plain terminals.", style = MaterialTheme.typography.bodySmall,
+                color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            val scroll = rememberScrollState()
+            LaunchedEffect(screen?.text) { scroll.scrollTo(scroll.maxValue) }
+            Column(Modifier.weight(1f).verticalScroll(scroll)) {
+                ScreenCard(screen?.text.orEmpty(), older = screen?.truncated == true && lines < MAX_LINES) { lines = (lines * 3).coerceAtMost(MAX_LINES) }
+            }
+        }
+    }
+}

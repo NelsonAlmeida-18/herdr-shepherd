@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Herdr Mobile</title>
+  <rect width="1024" height="1024" fill="#4F46E5"/>
+  <g transform="translate(-56 48)">
+    <path d="M360 372 L552 512 L360 652" fill="none" stroke="#FFFFFF" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M608 672 H704" fill="none" stroke="#FFFFFF" stroke-width="96" stroke-linecap="round"/>
+    <circle cx="744" cy="300" r="92" fill="#4F46E5"/>
+    <circle cx="744" cy="300" r="64" fill="#FB923C"/>
+  </g>
+</svg>

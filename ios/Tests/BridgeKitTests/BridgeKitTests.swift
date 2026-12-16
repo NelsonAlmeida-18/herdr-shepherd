@@ -1,0 +1,119 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import BridgeKit
+
+@Suite struct BridgeKitTests {
+    private func client(_ s: String = "https://mac.tailnet.ts.net") throws -> (BridgeClient, SoftwareSigner) {
+        let signer = SoftwareSigner(keyID: "phone-write")
+        return (try BridgeClient(base: URL(string: s)!, reader: signer, writer: signer), signer)
+    }
+
+    @Test func parsesUnifiedDiff() {
+        let d = "diff --git a/x/a.txt b/x/a.txt\nindex 1..2 100644\n--- a/x/a.txt\n+++ b/x/a.txt\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n+more\ndiff --git a/b.md b/b.md\nnew file mode 100644\n--- /dev/null\n+++ b/b.md\n@@ -0,0 +1 @@\n+# hi"
+        let f = parseDiff(d)
+        #expect(f.map(\.path) == ["x/a.txt", "b.md"])
+        #expect(f[0].additions == 2 && f[0].deletions == 1) // "---"/"+++" headers are not counted
+        #expect(f[1].additions == 1 && f[1].deletions == 0)
+    }
+
+    @Test func rejectsInsecureOrPathedBase() throws {
+        let s = SoftwareSigner(keyID: "r")
+        for bad in ["http://mac.tailnet.ts.net", "http://192.168.1.2:7777", "https://x.ts.net/prefix", "ftp://x"] {
+            #expect(throws: BridgeError.self, "\(bad)") { try BridgeClient(base: URL(string: bad)!, reader: s, writer: nil) }
+        }
+        _ = try BridgeClient(base: URL(string: "http://127.0.0.1:7777")!, reader: s, writer: nil)
+    }
+
+    @Test func errorMapping() {
+        func m(_ c: Int, _ j: String) -> BridgeError { BridgeClient.map(c, Data(j.utf8)) }
+        #expect(m(401, "") == .unauthorized)
+        #expect(m(403, "") == .forbidden)
+        #expect(m(409, #"{"error":"stale_screen"}"#) == .staleScreen)
+        #expect(m(409, #"{"error":"agent_blocked"}"#) == .agentBlocked)
+        #expect(m(404, #"{"error":"no_such_agent"}"#) == .notAnAgent)
+        #expect(m(502, #"{"error":"herdr_unreachable"}"#) == .server("herdr_unreachable"))
+    }
+
+    @Test func unknownStatusDecodesSafely() throws {
+        let j = #"{"agents":[{"pane_id":"w1:p1","agent":"claude","agent_status":"somethingnew","cwd":"/a/b/proj"}]}"#
+        struct R: Decodable { let agents: [Agent] }
+        let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
+        let a = try d.decode(R.self, from: Data(j.utf8)).agents[0]
+        #expect(a.agentStatus == .unknown)
+        #expect(a.folder == "proj")
+    }
+
+    /// Emits a request signed by the real client code; bridge/auth_test verifies it with the Go implementation.
+    @Test func signedRequestMatchesWireAndEmitsFixture() async throws {
+        let (c, signer) = try client()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let body = try JSONSerialization.data(withJSONObject: ["keys": ["y"], "revision": 7])
+        let req = try await c.request("POST", "/v1/agents/w1:p1/keys", query: [.init(name: "a", value: "b c")], body: body,
+                                      signer: signer, now: now, nonce: "0123456789abcdef0123456789abcdef")
+        let url = try #require(req.url)
+        let wire = URLComponents(url: url, resolvingAgainstBaseURL: true)!
+        let uri = wire.percentEncodedPath + "?" + wire.percentEncodedQuery!
+        #expect(uri == "/v1/agents/w1:p1/keys?a=b%20c")
+        let sig = Data(base64Encoded: try #require(req.value(forHTTPHeaderField: "X-Sig")))!
+        let msg = signingString(method: "POST", requestURI: uri, ts: 1_800_000_000, nonce: "0123456789abcdef0123456789abcdef", body: body)
+        #expect(try signer.key.publicKey.isValidSignature(.init(derRepresentation: sig), for: msg))
+
+        if let out = ProcessInfo.processInfo.environment["FIXTURE_OUT"] {
+            let fx: [String: Any] = ["pub": signer.publicKeyBase64, "id": "phone-write", "method": "POST", "uri": uri, "ts": 1_800_000_000,
+                                     "nonce": "0123456789abcdef0123456789abcdef", "body": String(data: body, encoding: .utf8)!,
+                                     "sig": sig.base64EncodedString()]
+            try JSONSerialization.data(withJSONObject: fx, options: [.sortedKeys, .prettyPrinted]).write(to: URL(fileURLWithPath: out))
+        }
+    }
+
+    @Test func pairingOfferParsing() {
+        let t = "0123456789abcdefghijkl"
+        let ok = "herdrbridge://pair?u=https%3A%2F%2Fmac.tailnet.ts.net&t=\(t)"
+        #expect(PairingOffer.parse(ok)?.base.absoluteString == "https://mac.tailnet.ts.net")
+        #expect(PairingOffer.parse(ok)?.token == t)
+        #expect(PairingOffer.parse("  \(ok)\n") != nil)
+        for bad in ["https://mac.tailnet.ts.net", "herdrbridge://other?u=https%3A%2F%2Fx.ts.net&t=\(t)",
+                    "herdrbridge://pair?u=http%3A%2F%2Fevil.example&t=\(t)", "herdrbridge://pair?u=https%3A%2F%2Fx.ts.net%2Fp&t=\(t)",
+                    "herdrbridge://pair?u=https%3A%2F%2Fx.ts.net&t=short", "herdrbridge://pair?u=https%3A%2F%2Fx.ts.net&t=\(t)%0A%0A%0A", "herdrbridge://pair?t=\(t)"] {
+            #expect(PairingOffer.parse(bad) == nil, "\(bad)")
+        }
+    }
+
+    /// Opt in with BRIDGE_PAIR_CODE (output of `herdr-bridge pair --text` against a bridge on 127.0.0.1:7777). Single use.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BRIDGE_PAIR_CODE"] != nil))
+    func livePairing() async throws {
+        let offer = try #require(PairingOffer.parse(ProcessInfo.processInfo.environment["BRIDGE_PAIR_CODE"]!))
+        let r = SoftwareSigner(keyID: "qr-read"), w = SoftwareSigner(keyID: "qr-write")
+        try await Pairing.enroll(offer, reader: r, writer: w)
+        let c = try BridgeClient(base: offer.base, reader: r, writer: w)
+        _ = try await c.agents()
+        await #expect(throws: BridgeError.pairingRejected) { try await Pairing.enroll(offer, reader: r, writer: w) }
+    }
+
+    /// Drives the real client against a running bridge. Opt in with BRIDGE_LIVE_DIR (dir with phone-read.pem, phone-write.pem).
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BRIDGE_LIVE_DIR"] != nil))
+    func liveAgainstBridge() async throws {
+        let dir = ProcessInfo.processInfo.environment["BRIDGE_LIVE_DIR"]!
+        func load(_ n: String) throws -> SoftwareSigner {
+            let pem = try String(contentsOfFile: "\(dir)/\(n).pem", encoding: .utf8)
+            return SoftwareSigner(keyID: n, key: try P256.Signing.PrivateKey(pemRepresentation: pem))
+        }
+        let c = try BridgeClient(base: URL(string: "http://127.0.0.1:7777")!, reader: try load("phone-read"), writer: try load("phone-write"))
+        let agents = try await c.agents()
+        let a = try #require(agents.first { $0.agent == "claude" })
+        let scr = try await c.screen(a.paneId)
+        #expect(!scr.text.contains("sk-abcdef"))
+        await #expect(throws: BridgeError.staleScreen) { try await c.sendKeys(["n"], pane: a.paneId, revision: scr.revision + 999) }
+        try await c.sendKeys(["y", "enter"], pane: a.paneId, revision: scr.revision)
+        try await Task.sleep(for: .seconds(1))
+        #expect(try await c.screen(a.paneId).text.contains("got:[y]"))
+        await #expect(throws: BridgeError.notAnAgent) { try await c.sendKeys(["y"], pane: "w1:p77", revision: 0) }
+        let ro = try BridgeClient(base: URL(string: "http://127.0.0.1:7777")!, reader: try load("phone-read"), writer: try load("phone-read"))
+        await #expect(throws: BridgeError.forbidden) { try await ro.sendKeys(["y"], pane: a.paneId, revision: 0) }
+        let bogus = try BridgeClient(base: URL(string: "http://127.0.0.1:7777")!, reader: SoftwareSigner(keyID: "phone-read"), writer: nil)
+        await #expect(throws: BridgeError.unauthorized) { _ = try await bogus.agents() }
+        var it = c.events().makeAsyncIterator()
+        _ = try await it.next()
+    }
+}

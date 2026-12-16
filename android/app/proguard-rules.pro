@@ -1,0 +1,5 @@
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keep,includedescriptorclasses class dev.herdrmobile.bridge.**$$serializer { *; }
+-keepclassmembers class dev.herdrmobile.bridge.** { *** Companion; }
+-keepclasseswithmembers class dev.herdrmobile.bridge.** { kotlinx.serialization.KSerializer serializer(...); }

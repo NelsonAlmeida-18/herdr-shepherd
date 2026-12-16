@@ -1,0 +1,10 @@
+{
+  "body" : "{\"keys\":[\"y\"],\"revision\":7}",
+  "id" : "phone-write",
+  "method" : "POST",
+  "nonce" : "0123456789abcdef0123456789abcdef",
+  "pub" : "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDBcbYEdbZcjhZ3msRxmaPeEfvw4jW5CD4ywbK9iTHeRAPs2kfyCkl0GiUpaGX8scPZoNcxOrbSQjHpQESYdZNw==",
+  "sig" : "MEUCIQDML3jx3q\/cBZHwUWkdvVpwvv5Ft7bLOOpDRiJvvsXwLgIgLlDZIJq5oWLXrLHoxCc+07+oj++mCKGgAyLf4wt\/CJQ=",
+  "ts" : 1800000000,
+  "uri" : "\/v1\/agents\/w1:p1\/keys?a=b%20c"
+}
