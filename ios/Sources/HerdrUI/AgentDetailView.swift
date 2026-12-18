@@ -66,6 +66,7 @@ struct AgentDetailView: View {
             }
             if gone { Label("This agent has exited.", systemImage: "xmark.octagon").font(.footnote).foregroundStyle(.red) }
             if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
+            MergeCard(agent: agent)
         }
         .padding(.horizontal).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,6 +87,7 @@ struct AgentDetailView: View {
                     }.buttonStyle(.borderedProminent)
                 }
                 composer
+                AutoApproveControl(agent: agent)
                 unlockChip
             }
         }
@@ -125,6 +127,9 @@ struct AgentDetailView: View {
                 }
                 .frame(minWidth: 44, minHeight: 44)
             }
+            AttachButton(pane: agent.paneId) { path in
+                draft += (draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? "" : " ") + "Look at this image: \(path)"
+            } onError: { problem = $0 }
             TextField("Message the agent", text: $draft, axis: .vertical)
                 .lineLimit(1...4)
                 .padding(.horizontal, 14).padding(.vertical, 10)

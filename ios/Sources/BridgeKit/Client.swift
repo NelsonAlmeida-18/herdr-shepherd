@@ -25,7 +25,7 @@ public struct BridgeClient: Sendable {
         guard base.scheme == "https" || (base.scheme == "http" && loopback) else { throw BridgeError.insecureURL }
     }
 
-    func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data = Data(),
+    func request(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data = Data(), contentType: String = "application/json", timeout: TimeInterval? = nil,
                  signer: any RequestSigner, now: Date = Date(), nonce: String = UUID().uuidString.replacingOccurrences(of: "-", with: "")) async throws -> URLRequest {
         var c = URLComponents()
         c.percentEncodedPath = path
@@ -36,7 +36,8 @@ public struct BridgeClient: Sendable {
         let sig = try await signer.sign(signingString(method: method, requestURI: uri, ts: ts, nonce: nonce, body: body))
         var r = URLRequest(url: url)
         r.httpMethod = method
-        if !body.isEmpty { r.httpBody = body; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if !body.isEmpty { r.httpBody = body; r.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if let timeout { r.timeoutInterval = timeout }
         r.setValue(signer.keyID, forHTTPHeaderField: "X-Key-Id")
         r.setValue(String(ts), forHTTPHeaderField: "X-Ts")
         r.setValue(nonce, forHTTPHeaderField: "X-Nonce")
@@ -57,6 +58,13 @@ public struct BridgeClient: Sendable {
     static func map(_ code: Int, _ data: Data) -> BridgeError {
         let name = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["error"] ?? ""
         switch (code, name) {
+        case (403, "autoapprove_disabled"): return .server("Auto-approve is off on your computer. Start the bridge with --allow-autoapprove to use it.")
+        case (403, "dispatch_disabled"): return .server("Starting agents is off on your computer. Start the bridge with --allow-dispatch to use it.")
+        case (404, "unknown_template"): return .server("That template no longer exists on your computer.")
+        case (404, "no_such_turn"): return .server("That turn is no longer available.")
+        case (429, "dispatch_limit"): return .server("Too many agents started this hour. Try again later.")
+        case (415, _): return .server("Only PNG, JPEG, GIF and WebP images can be attached.")
+        case (413, _) where name != "too_large": return .server("That image is too large (5 MB maximum).")
         case (403, "blocked_file"), (403, "outside_repo"): return .server("This file can't be shown (credentials or outside the repo).")
         case (401, _): return .unauthorized
         case (403, _): return .forbidden
@@ -87,6 +95,49 @@ public struct BridgeClient: Sendable {
 
     public func file(_ path: String, pane: String) async throws -> FileContent {
         try await send(request("GET", "/v1/agents/\(pane)/file", query: [.init(name: "path", value: path)], signer: reader), as: FileContent.self)
+    }
+
+    public func merge(_ pane: String) async throws -> PullRequest? {
+        try await send(request("GET", "/v1/agents/\(pane)/merge", signer: reader), as: MergeStatus.self).pr
+    }
+
+    public func turns(_ pane: String) async throws -> Turns {
+        try await send(request("GET", "/v1/agents/\(pane)/turns", signer: reader), as: Turns.self)
+    }
+
+    public func turnDiff(_ n: Int, pane: String) async throws -> TurnDiff {
+        try await send(request("GET", "/v1/agents/\(pane)/turns/\(n)", signer: reader), as: TurnDiff.self)
+    }
+
+    public func autoApprove(_ pane: String) async throws -> AutoApproveStatus {
+        try await send(request("GET", "/v1/agents/\(pane)/autoapprove", signer: reader), as: AutoApproveStatus.self)
+    }
+
+    /// 0 minutes cancels.
+    public func setAutoApprove(minutes: Int, pane: String) async throws {
+        try await write("/v1/agents/\(pane)/autoapprove", ["minutes": minutes])
+    }
+
+    public func dispatchTemplates() async throws -> DispatchTemplates {
+        try await send(request("GET", "/v1/dispatch/templates", signer: reader), as: DispatchTemplates.self)
+    }
+
+    /// Creates a worktree and starts the agent, which takes up to ~40 s.
+    public func dispatch(template: String, prompt: String) async throws -> DispatchResult {
+        guard let writer else { throw BridgeError.forbidden }
+        let body = try JSONSerialization.data(withJSONObject: ["template": template, "prompt": prompt])
+        return try await send(request("POST", "/v1/dispatch", body: body, timeout: 90, signer: writer), as: DispatchResult.self)
+    }
+
+    /// `paths` is capped at 200 by the bridge.
+    public func setViewed(_ paths: [String], viewed: Bool, pane: String) async throws {
+        try await write("/v1/agents/\(pane)/viewed", ["paths": paths, "viewed": viewed])
+    }
+
+    /// The signature covers the sha256 of the raw image bytes, like any other body.
+    public func upload(_ image: Data, pane: String) async throws -> Upload {
+        guard let writer else { throw BridgeError.forbidden }
+        return try await send(request("POST", "/v1/agents/\(pane)/upload", body: image, contentType: "application/octet-stream", timeout: 90, signer: writer), as: Upload.self)
     }
 
     public func terminals() async throws -> [Terminal] {

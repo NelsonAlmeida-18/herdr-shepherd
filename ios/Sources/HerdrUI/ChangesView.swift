@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 #endif
 
-/// What the agent changed in its repo: git status plus per-file diffs. Read-only.
+/// What the agent changed in its repo: git status plus per-file diffs, with a review checklist.
 struct ChangesView: View {
     @Environment(AppModel.self) private var model
     let agent: Agent
@@ -12,16 +12,23 @@ struct ChangesView: View {
     @State private var changes: Changes?
     @State private var diffs: [String: FileDiff] = [:]
     @State private var problem: String?
+    @State private var viewed: Set<String> = []
+
+    private var canWrite: Bool { model.client?.canWrite == true }
 
     var body: some View {
         List {
             if let problem { Section { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) } }
             if let c = changes {
+                if !c.files.isEmpty { checklist(c.files) }
                 Section {
                     ForEach(c.files, id: \.path) { f in
-                        NavigationLink {
-                            if let d = diffs[f.path] { FileDiffView(agent: agent, diff: d) } else { FileViewerView(agent: agent, path: f.path) }
-                        } label: { row(f) }
+                        HStack(spacing: 4) {
+                            checkButton(f.path)
+                            NavigationLink {
+                                if let d = diffs[f.path] { FileDiffView(agent: agent, diff: d) } else { FileViewerView(agent: agent, path: f.path) }
+                            } label: { row(f) }
+                        }
                     }
                 } header: { Text("\(c.root) · \(c.branch) · \(c.files.count) changed") }
                 footer: { if c.truncated { Text("The diff is large; the end is cut off. Open files to see them in full.") } }
@@ -35,8 +42,63 @@ struct ChangesView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink { TurnsView(agent: agent) } label: { Label("Turns", systemImage: "clock.arrow.circlepath") }
+            }
+        }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    private func checklist(_ files: [ChangedFile]) -> some View {
+        let done = files.filter { viewed.contains($0.path) }.count
+        let all = done == files.count
+        return Section {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("\(done) of \(files.count) reviewed").font(.subheadline.weight(.medium)).monospacedDigit()
+                    Spacer()
+                    Button(all ? "Clear all" : "Mark all reviewed", systemImage: all ? "circle" : "checkmark.circle") {
+                        setViewed(files.map(\.path), !all)
+                    }
+                    .font(.subheadline).frame(minHeight: 44)
+                    .disabled(!canWrite)
+                }
+                ProgressView(value: Double(done), total: Double(files.count)).accessibilityHidden(true)
+            }
+        } footer: { if !canWrite { Text("Read-only. Pair the write key in Settings to keep a checklist.") } }
+    }
+
+    private func checkButton(_ path: String) -> some View {
+        let on = viewed.contains(path)
+        return Button { setViewed([path], !on) } label: {
+            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3)
+                .foregroundStyle(on ? Theme.tint : .secondary)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.borderless)
+        .disabled(!canWrite)
+        .accessibilityLabel(on ? "Reviewed, \((path as NSString).lastPathComponent)" : "Not reviewed, \((path as NSString).lastPathComponent)")
+        .accessibilityHint("Double tap to mark \(on ? "not reviewed" : "reviewed")")
+    }
+
+    /// Updates the checkmarks at once and puts them back if the bridge refuses.
+    private func setViewed(_ paths: [String], _ on: Bool) {
+        guard let client = model.client else { return }
+        let before = viewed
+        if on { viewed.formUnion(paths) } else { viewed.subtract(paths) }
+        Task {
+            do {
+                for i in stride(from: 0, to: paths.count, by: 200) {
+                    try await client.setViewed(Array(paths[i..<min(i + 200, paths.count)]), viewed: on, pane: agent.paneId)
+                }
+                problem = nil
+            } catch {
+                viewed = before
+                problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
     }
 
     private func row(_ f: ChangedFile) -> some View {
@@ -73,6 +135,7 @@ struct ChangesView: View {
         do {
             let c = try await client.changes(agent.paneId)
             changes = c; problem = nil
+            viewed = Set(c.files.filter(\.viewed).map(\.path))
             diffs = Dictionary(parseDiff(c.diff).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
         } catch { problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
     }
@@ -87,6 +150,8 @@ struct FileDiffView: View {
 
     let agent: Agent
     let diff: FileDiff
+    /// Past turns: the file may have moved on, so no line comments and no live file.
+    var readOnly = false
 
     @State private var commenting: Target?
 
@@ -95,7 +160,7 @@ struct FileDiffView: View {
         ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(diff.lines.enumerated()), id: \.offset) { i, l in
-                    if let ref = refs[i] {
+                    if let ref = refs[i], !readOnly {
                         Button { commenting = Target(id: i, ref: ref, line: l) } label: { row(l) }
                             .buttonStyle(.plain)
                             .accessibilityHint("Comment on line \(ref.number)")
@@ -112,8 +177,10 @@ struct FileDiffView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink { FileViewerView(agent: agent, path: diff.path) } label: { Label("Open file", systemImage: "doc.text") }
+            if !readOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink { FileViewerView(agent: agent, path: diff.path) } label: { Label("Open file", systemImage: "doc.text") }
+                }
             }
         }
     }
