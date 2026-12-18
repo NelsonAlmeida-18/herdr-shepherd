@@ -22,11 +22,15 @@ phone app ──HTTPS over Tailscale──▶ herdr-bridge (loopback) ──unix
 - Answer with the agent's **own options** ("Yes", "Yes, and don't ask again", "No") or type a message.
 - Read the live screen, the chat history, the git diff and the files an agent changed (images, markdown, HTML with JS off).
 - Dictate a message with the mic button. Recognition is on-device only (audio never leaves the phone) and after you stop speaking a one-tap **Send** button shows what was heard. Nothing is sent until you tap it.
+- **Review like a PR:** tick files off as reviewed, comment on a diff line (sent to the agent as a prompt), browse what each agent turn changed, and see a merge-readiness card (CI, unresolved review threads, open to-dos) for the branch's pull request.
+- **Risk-labelled prompts:** plan, command and edit cards with a risk badge; high-risk "Yes" needs a second confirmation. Voice quick replies ("yes", "second option") show a Send button, never auto-send.
+- Attach a photo to a message (it is saved in the bridge's own folder and referenced by path).
+- Chat history for Claude, Codex and Copilot agents.
 - View non-agent terminals read-only.
 - Get a push alert when an agent is blocked (optional, via [ntfy](https://ntfy.sh)).
 - See paired devices and recent activity, revoke a phone, or hit **panic** to cut every device off.
 
-It cannot start sessions or run commands. That is deliberate.
+Two things are **off unless you opt in on the Mac**: timed auto-approve of low-risk prompts (`--allow-autoapprove`) and starting new agents from the phone (`--allow-dispatch`, from templates you write). Neither can be turned on from the phone. The phone can never run a shell command or pick a path.
 
 ## Install
 
@@ -54,7 +58,7 @@ Open the app, scan the QR code from `herdr-bridge pair`, confirm the computer. T
 - **No inbound ports.** The bridge listens on loopback or a Tailscale address only; reachability comes from `tailscale serve`.
 - **Every request is signed** (ECDSA P-256 over method, path, timestamp, nonce and body hash). Replays are refused.
 - **Read and write keys.** Writing needs the write key, which is hardware-backed (iOS Secure Enclave with Face ID, Android Keystore with a biometric/PIN prompt). One unlock opens a short window you control (default 1 minute, max 5).
-- **Allowlist only:** list, read, a fixed set of keys (enter, esc, y, n, tab, arrows, ctrl+c, 1–9) and text prompts. No shell, no spawn, no close.
+- **Allowlist only:** list, read, a fixed set of keys (enter, esc, y, n, tab, arrows, ctrl+c, 1–9), text prompts and image upload. No shell and no close. Spawning exists only as the opt-in template dispatch below.
 - **Stale-screen guard:** an approval carries the screen revision you saw; if the agent moved on, it is refused.
 - **Enrollment is host-initiated** (single-use QR, 5 minutes) and every action is audited. Prompts are logged as length and hash only.
 - **Panic:** `herdr-bridge panic` (or the button in the app) revokes all devices at once.
@@ -63,6 +67,8 @@ Residual risks you should know about:
 
 - An agent that was prompt-injected can *ask* you to approve something harmful. The stale-screen guard stops races, not persuasion.
 - Redaction of secrets in terminal output is best-effort.
+- The risk label is a heuristic read from the screen text. Only a strict read-only allowlist is ever "low"; everything unrecognised is "medium". It is a hint, not a security boundary, and auto-approve (opt-in) acts only on "low" after re-checking the screen immediately before pressing the key.
+- Per-turn checkpoints write unreferenced git objects into the repos your agents work in (never the index or working tree). `--no-turns` turns them off.
 - Android's Keystore key stays usable for up to 5 minutes after any unlock (a platform limit), so "every action" is weaker than on iOS.
 - Dictation needs an on-device speech model: on iOS, the dictation language downloaded in Settings → General → Keyboard; on Android 12+, an on-device recognizer (e.g. Google offline speech). Without one the mic button is hidden (Android) or explains why (iOS); the keyboard's own mic still works.
 - Anyone on your tailnet who sees a QR within its 5 minutes can enroll. Use Tailscale ACLs and don't screen-share it.
@@ -74,6 +80,9 @@ Full findings, test results and what is not yet verified on real hardware: [docs
 ```sh
 herdr-bridge install --keep-awake        # stop idle sleep while the bridge runs (macOS, off by default)
 herdr-bridge install --ntfy https://ntfy.sh/<long-random-topic>   # push alerts; add --ntfy-finished for "done" too
+herdr-bridge doctor                      # check herdr, the daemon, devices, Tailscale (running AND serving) and sleep
+herdr-bridge install --allow-autoapprove # let the phone arm timed auto-approve of low-risk read-only prompts (off by default)
+herdr-bridge install --allow-dispatch    # let the phone start agents from ~/.config/herdr-bridge/templates.json (off by default)
 herdr-bridge devices list                # paired devices
 herdr-bridge devices rm --id <id>        # revoke one
 herdr-bridge panic                       # revoke all
@@ -82,7 +91,19 @@ herdr-bridge uninstall                   # remove the launchd agent (devices and
 
 For alerts, install the ntfy app on your phone and subscribe to the same topic. The topic acts as a password, so make it long and random. Alerts contain only the agent name and folder, never screen content. Tapping one opens that agent in the app (nothing is answered from the notification itself). Alerts are skipped while you are using the Mac (keyboard or mouse input in the last minute, macOS only); add `--ntfy-always` to get them regardless.
 
-Logs and state live in `~/.config/herdr-bridge/`. A closed lid on battery still sleeps the Mac; `--keep-awake` only holds on AC power.
+### Starting agents from the phone (opt-in)
+
+Write `~/.config/herdr-bridge/templates.json` on the Mac, then install with `--allow-dispatch`:
+
+```json
+[{"name": "fix", "repo": "/Users/me/dev/app", "agent": "claude", "args": ["--permission-mode", "plan"]}]
+```
+
+The phone picks a template name and writes a prompt; the repo, agent and arguments always come from this file (re-read on every request). Each dispatch creates a new git worktree + branch `shepherd/<time>` through herdr, starts the agent and sends the prompt. One at a time, 20 per hour, every dispatch audit-logged (never the prompt text). herdr may ask you to trust a repository on the Mac first.
+
+### Sleep and the lid
+
+Logs and state live in `~/.config/herdr-bridge/`. The bridge cannot keep a sleeping Mac reachable. `--keep-awake` blocks *idle* sleep and only holds on AC power; closing the lid still sleeps a MacBook unless an external display is attached (clamshell mode) or sleep is disabled system-wide (`sudo pmset -a disablesleep 1`, your choice). On battery with the lid closed the phone will lose it. Tailscale must also be running and serving the bridge: `herdr-bridge doctor` checks both.
 
 ## Development
 
