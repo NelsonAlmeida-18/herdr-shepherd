@@ -4,6 +4,8 @@ import SwiftUI
 public struct AgentListView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
+    @State private var showNew = false
+    @State private var templates: [DispatchTemplate] = []
 
     public init() {}
 
@@ -52,8 +54,14 @@ public struct AgentListView: View {
         .navigationTitle("Agents")
         .navigationDestination(for: Agent.self) { AgentDetailView(agent: $0) }
         .navigationDestination(for: Terminal.self) { TerminalDetailView(terminal: $0) }
-        .refreshable { await model.refresh() }
+        .refreshable { await model.refresh(); await loadTemplates() }
+        .task { await loadTemplates() }
         .toolbar {
+            if !templates.isEmpty {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showNew = true } label: { Label("New agent", systemImage: "plus") }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
             }
@@ -61,6 +69,13 @@ public struct AgentListView: View {
         .safeAreaInset(edge: .bottom) { ConnectionPill().padding(.bottom, 8) }
         .sensoryFeedback(.warning, trigger: blockedCount) { old, new in new > old }
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
+        .sheet(isPresented: $showNew) { NewAgentSheet(templates: templates) }
+    }
+
+    /// Hidden unless the Mac opted in and has at least one template.
+    private func loadTemplates() async {
+        guard let client = model.client, let t = try? await client.dispatchTemplates() else { return }
+        templates = t.available ? t.templates : []
     }
 
     @ViewBuilder private func section(_ title: String, _ status: AgentStatus, _ agents: [Agent]) -> some View {
