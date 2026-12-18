@@ -68,6 +68,7 @@ func main() {
 	noTurns := fs.Bool("no-turns", false, "do not record per-turn checkpoints (they write unreferenced objects into the repos your agents work in)")
 	allowAuto := fs.Bool("allow-autoapprove", false, "let a paired phone turn on timed auto-approve of low-risk (read-only command) prompts; off unless you opt in here")
 	allowDispatch := fs.Bool("allow-dispatch", false, "let a paired phone start agents in new git worktrees from the templates in "+templatesPath()+"; off unless you opt in here")
+	btLidFlag := fs.Bool("bluetooth-lid", true, "allow the phone to turn on disconnecting Bluetooth audio devices while the lid is closed (needs `brew install blueutil`; the phone setting itself starts off)")
 	fs.Parse(os.Args[1:])
 	if *ntfy != "" {
 		must(validNtfyURL(*ntfy))
@@ -85,7 +86,7 @@ func main() {
 		h: herdr{*sock}, devices: &deviceStore{path: *devs}, now: time.Now,
 		log:      slog.New(slog.NewJSONHandler(af, nil)),
 		authFail: newBucket(0.2, 10), reads: map[string]*bucket{}, writes: map[string]*bucket{},
-		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5), allowAuto: *allowAuto, allowDispatch: *allowDispatch,
+		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5), allowAuto: *allowAuto, allowDispatch: *allowDispatch, bt: newBtLid(), btAvailable: *btLidFlag,
 		reviews: reviewStore{path: filepath.Join(configDir(), "reviewed.json")}, tt: newTurnTracker(),
 		uploadDir: filepath.Join(configDir(), "uploads"),
 	}
@@ -99,6 +100,10 @@ func main() {
 	}
 	if *allowAuto {
 		go s.autoLoop(2 * time.Second)
+	}
+	if *btLidFlag {
+		s.bt.load(s.settingsFile())
+		go s.btLoop(2 * time.Second)
 	}
 	if *ntfy != "" {
 		go s.watch(*ntfy, *ntfyDone, *ntfyAlways, 3*time.Second)

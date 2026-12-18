@@ -109,6 +109,11 @@ func doctor(listen, devices, sock string) []finding {
 			add("warn", "sleep", "on battery: the Mac WILL sleep when idle or when the lid closes, and the phone loses it; plug in and use --keep-awake, or leave the lid open")
 		}
 	}
+	if blueutilPath() == "" {
+		add("warn", "bluetooth", "blueutil not installed: the lid-closed Bluetooth disconnect setting is unavailable (brew install blueutil)")
+	} else {
+		add("ok", "bluetooth", "blueutil found; the phone can turn on disconnecting audio devices when the lid closes")
+	}
 	return f
 }
 
