@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
@@ -32,6 +33,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,8 @@ import androidx.navigation.navArgument
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.Link
 import dev.herdrmobile.bridge.Agent
+import dev.herdrmobile.bridge.DispatchTemplate
+import kotlinx.coroutines.CancellationException
 import dev.herdrmobile.bridge.Status
 import kotlinx.coroutines.launch
 
@@ -112,6 +116,13 @@ fun ConnectionPill(link: Link) {
 fun AgentListScreen(model: AppModel, onAgent: (String) -> Unit, onTerminal: (String) -> Unit, onSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
+    var templates by remember { mutableStateOf<List<DispatchTemplate>>(emptyList()) }
+    var newAgent by remember { mutableStateOf(false) }
+    val live = model.link == Link.Live
+    LaunchedEffect(model.client, live) {
+        val c = model.client ?: return@LaunchedEffect
+        if (live) try { templates = c.dispatchTemplates().let { if (it.available) it.templates else emptyList() } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
     val groups = listOf(
         Triple("Needs you", Status.Blocked, model.agents.filter { it.status == Status.Blocked }),
         Triple("Working", Status.Working, model.agents.filter { it.status == Status.Working }),
@@ -126,6 +137,7 @@ fun AgentListScreen(model: AppModel, onAgent: (String) -> Unit, onTerminal: (Str
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     ConnectionPill(model.link)
+                    if (templates.isNotEmpty() && model.client?.canWrite == true) IconButton(onClick = { newAgent = true }) { Icon(Icons.Filled.Add, contentDescription = "New agent") }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
                 },
             )
@@ -163,6 +175,8 @@ fun AgentListScreen(model: AppModel, onAgent: (String) -> Unit, onTerminal: (Str
             }
         }
     }
+
+    if (newAgent && templates.isNotEmpty()) DispatchDialog(model, templates, onDone = { newAgent = false }, onAgent = onAgent)
 }
 
 @Composable

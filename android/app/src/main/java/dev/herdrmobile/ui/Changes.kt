@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,6 +31,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,6 +47,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -50,6 +55,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
@@ -60,6 +67,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.bridge.Changes
+import dev.herdrmobile.bridge.MAX_VIEWED_PATHS
+import dev.herdrmobile.bridge.Turn
+import dev.herdrmobile.bridge.TurnDiff
+import dev.herdrmobile.bridge.clockTime
 import dev.herdrmobile.bridge.DiffKind
 import dev.herdrmobile.bridge.DiffRef
 import dev.herdrmobile.bridge.MAX_COMMENT
@@ -78,38 +89,90 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChangesScreen(model: AppModel, paneId: String, onBack: () -> Unit, onFile: (String) -> Unit) {
     val client = model.client ?: return
+    val scope = rememberCoroutineScope()
     var changes by remember { mutableStateOf<Changes?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
+    val viewed = remember { mutableStateMapOf<String, Boolean>() }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var showTurns by remember { mutableStateOf(false) }
+    var turns by remember { mutableStateOf<List<Turn>?>(null) }
+    var turnsProblem by remember { mutableStateOf<String?>(null) }
+    var openTurn by remember { mutableStateOf<Turn?>(null) }
+    var turnDiff by remember { mutableStateOf<TurnDiff?>(null) }
     LaunchedEffect(paneId) {
-        try { changes = client.changes(paneId) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
+        try { changes = client.changes(paneId).also { c -> c.files.forEach { viewed[it.path] = it.viewed } } } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
     }
+    LaunchedEffect(paneId, showTurns) {
+        if (!showTurns) return@LaunchedEffect
+        try { turns = client.turns(paneId); turnsProblem = null } catch (e: CancellationException) { throw e } catch (e: Exception) { turnsProblem = e.friendly() }
+    }
+    LaunchedEffect(paneId, openTurn?.n) {
+        turnDiff = null
+        val t = openTurn ?: return@LaunchedEffect
+        try { turnDiff = client.turn(paneId, t.n) } catch (e: CancellationException) { throw e } catch (e: Exception) { turnsProblem = e.friendly(); openTurn = null }
+    }
+    BackHandler(openTurn != null) { openTurn = null }
     val diffs = remember(changes) { changes?.let { parseDiff(it.diff) }.orEmpty() }
+    val turnDiffs = remember(turnDiff) { turnDiff?.let { parseDiff(it.diff) }.orEmpty() }
     var comment by remember { mutableStateOf<Pair<String, DiffRef>?>(null) }
+
+    // Optimistic: flip now, put the old values back if the bridge refuses.
+    fun setViewed(paths: List<String>, value: Boolean) {
+        val before = paths.associateWith { viewed[it] ?: false }
+        paths.forEach { viewed[it] = value }
+        notice = null
+        scope.launch {
+            try { paths.chunked(MAX_VIEWED_PATHS).forEach { client.setViewed(paneId, it, value) } }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { before.forEach { (p, was) -> viewed[p] = was }; notice = e.friendly() }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { TopAppBar(title = { Text("Changes") }, navigationIcon = { BackButton(onBack) },
+        topBar = { TopAppBar(title = { Text(openTurn?.let { "Turn ${it.n}" } ?: "Changes") }, navigationIcon = { BackButton { if (openTurn != null) openTurn = null else onBack() } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
     ) { pad ->
-        val c = changes
-        when {
-            problem != null -> Text(problem!!, Modifier.padding(pad).padding(24.dp), color = MaterialTheme.colorScheme.error)
-            c == null -> Text("Loading…", Modifier.padding(pad).padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            c.files.isEmpty() -> Text("No uncommitted changes on ${c.branch}.", Modifier.padding(pad).padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                item {
-                    Text("${c.files.size} file${if (c.files.size == 1) "" else "s"} on ${c.branch}" + if (c.truncated) " · diff truncated" else "",
-                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                val shown = diffs.map { it.path }.toSet()
-                items(diffs, key = { "d-" + it.path }) { d -> DiffCard(d, onOpen = { onFile(d.path) }, onComment = { comment = d.path to it }) }
-                // Untracked files have no diff: offer them as plain files.
-                items(c.files.filter { it.path !in shown }, key = { "f-" + it.path }) { f ->
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { onFile(f.path) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (f.status == "??") "new" else f.status, style = MaterialTheme.typography.labelMedium, color = Status.Done.color)
-                        Text(f.path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(Icons.Filled.ChevronRight, null)
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            if (openTurn == null) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!showTurns, { showTurns = false }, { Text("Uncommitted") })
+                FilterChip(showTurns, { showTurns = true }, { Text("Turns") })
+            }
+            val c = changes
+            val t = openTurn
+            when {
+                t != null -> TurnView(t, turnDiff, turnDiffs, turnsProblem, onFile, onComment = { path, ref -> comment = path to ref })
+                showTurns -> TurnList(turns, turnsProblem) { openTurn = it }
+                problem != null -> Text(problem!!, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
+                c == null -> Text("Loading…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                c.files.isEmpty() -> Text("No uncommitted changes on ${c.branch}.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    item {
+                        val done = c.files.count { viewed[it.path] == true }
+                        Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("$done of ${c.files.size} reviewed", style = MaterialTheme.typography.titleSmall)
+                                Text("${c.files.size} file${if (c.files.size == 1) "" else "s"} on ${c.branch}" + if (c.truncated) " · diff truncated" else "",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { setViewed(c.files.filter { viewed[it.path] != true }.map { it.path }, true) },
+                                enabled = client.canWrite && done < c.files.size, modifier = Modifier.heightIn(min = 48.dp)) { Text("Mark all reviewed") }
+                        }
+                        notice?.let { Text(it, Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    val shown = diffs.map { it.path }.toSet()
+                    items(diffs, key = { "d-" + it.path }) { d ->
+                        DiffCard(d, viewed[d.path], client.canWrite, onReviewed = { setViewed(listOf(d.path), it) }, onOpen = { onFile(d.path) }, onComment = { comment = d.path to it })
+                    }
+                    // Untracked files have no diff: offer them as plain files.
+                    items(c.files.filter { it.path !in shown }, key = { "f-" + it.path }) { f ->
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable { onFile(f.path) }.padding(start = 4.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ReviewedBox(f.path, viewed[f.path] == true, client.canWrite) { setViewed(listOf(f.path), it) }
+                            Text(if (f.status == "??") "new" else f.status, style = MaterialTheme.typography.labelMedium, color = Status.Done.color)
+                            Text(f.path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(Icons.Filled.ChevronRight, null)
+                        }
                     }
                 }
             }
@@ -117,6 +180,54 @@ fun ChangesScreen(model: AppModel, paneId: String, onBack: () -> Unit, onFile: (
     }
 
     comment?.let { (path, ref) -> CommentSheet(model, paneId, path, ref) { comment = null } }
+}
+
+@Composable
+private fun ReviewedBox(path: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) =
+    Checkbox(checked, onChange, Modifier.semantics { contentDescription = "Reviewed: $path" }, enabled = enabled)
+
+@Composable
+private fun TurnList(turns: List<Turn>?, problem: String?, onOpen: (Turn) -> Unit) {
+    when {
+        problem != null -> Text(problem, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
+        turns == null -> Text("Loading…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        turns.isEmpty() -> Text("No turns recorded yet.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(turns, key = { it.n }) { t ->
+                val summary = listOf(clockTime(t.started), "${t.files} file${if (t.files == 1) "" else "s"}").filter { it.isNotEmpty() }.joinToString(" · ")
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onOpen(t) }.padding(14.dp).semantics(mergeDescendants = true) { contentDescription = "Turn ${t.n}, $summary" + if (t.running) ", running" else "" },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Turn ${t.n}", style = MaterialTheme.typography.titleSmall)
+                        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (t.running) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Status.Working.color)
+                        Text("Running", style = MaterialTheme.typography.labelMedium, color = Status.Working.color)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurnView(turn: Turn, diff: TurnDiff?, diffs: List<FileDiff>, problem: String?, onFile: (String) -> Unit, onComment: (String, DiffRef) -> Unit) {
+    when {
+        problem != null -> Text(problem, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
+        diff == null -> Text("Loading…", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        diffs.isEmpty() -> Text("No file changes in this turn.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            item {
+                Text("${turn.files} file${if (turn.files == 1) "" else "s"}" + (clockTime(turn.started).takeIf { it.isNotEmpty() }?.let { " · started $it" } ?: "") +
+                    (if (turn.running) " · still running" else "") + if (diff.truncated) " · diff truncated" else "",
+                    style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            items(diffs, key = { "t-" + it.path }) { d -> DiffCard(d, null, false, onReviewed = {}, onOpen = { onFile(d.path) }, onComment = { onComment(d.path, it) }) }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,11 +270,13 @@ private fun CommentSheet(model: AppModel, paneId: String, path: String, ref: Dif
 }
 
 @Composable
-private fun DiffCard(d: FileDiff, onOpen: () -> Unit, onComment: (DiffRef) -> Unit) {
+private fun DiffCard(d: FileDiff, reviewed: Boolean?, canWrite: Boolean, onReviewed: (Boolean) -> Unit, onOpen: () -> Unit, onComment: (DiffRef) -> Unit) {
     var expanded by remember { mutableStateOf(true) }
     val refs = remember(d) { numberDiffLines(d.lines) }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(start = if (reviewed == null) 12.dp else 4.dp, top = 4.dp, bottom = 4.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (reviewed != null) ReviewedBox(d.path, reviewed, canWrite, onReviewed)
             Text(d.path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("+${d.additions}", color = Status.Done.color, style = MaterialTheme.typography.labelMedium)
             Text("−${d.deletions}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)

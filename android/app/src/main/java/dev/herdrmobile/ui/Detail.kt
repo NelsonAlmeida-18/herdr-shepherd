@@ -1,5 +1,8 @@
 package dev.herdrmobile.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Difference
@@ -58,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +83,7 @@ import dev.herdrmobile.bridge.Prompt
 import dev.herdrmobile.bridge.PromptOption
 import dev.herdrmobile.bridge.Screen
 import dev.herdrmobile.bridge.Status
+import dev.herdrmobile.bridge.withImageRef
 import dev.herdrmobile.friendly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -102,6 +108,20 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
     var confirmStop by remember { mutableStateOf(false) }
     var dictated by remember { mutableStateOf(false) }
     val dictation = rememberDictation(onText = { draft = (draft.trim() + " " + it).trim(); dictated = true }, onError = { sendError = it })
+    var uploading by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            uploading = true; sendError = null
+            scope.launch {
+                try {
+                    val jpeg = try { prepareImage(ctx, uri) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw IllegalStateException("Couldn't read that image.") }
+                    draft = withImageRef(draft, client.upload(paneId, jpeg).path)
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { sendError = e.friendly() }
+                uploading = false
+            }
+        }
+    }
 
     suspend fun load() {
         try { screen = client.screen(paneId, lines); updated = System.currentTimeMillis(); problem = null }
@@ -161,6 +181,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                             }
                         }
                         Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone, dictation = dictation,
+                            uploading = uploading, onAttach = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             onSend = { send(text = draft) }, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })
                         UnlockChip()
                     }
@@ -170,6 +191,10 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             StatusStrip(status, updated, gone, sendError ?: problem)
+            if (!gone) {
+                MergeCard(client, paneId)
+                if (client.canWrite) AutoApproveRow(client, paneId) { sendError = it }
+            }
             val scroll = rememberScrollState()
             LaunchedEffect(screen?.text) { scroll.scrollTo(scroll.maxValue) }
             Column(Modifier.weight(1f).verticalScroll(scroll)) {
@@ -303,7 +328,7 @@ private fun AnswerRow(enabled: Boolean, onNo: () -> Unit, onYes: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, working: Boolean, enabled: Boolean, dictation: Dictation?,
-                     onSend: () -> Unit, onKey: (String) -> Unit, onStop: () -> Unit) {
+                     uploading: Boolean, onAttach: () -> Unit, onSend: () -> Unit, onKey: (String) -> Unit, onStop: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Column {
@@ -315,6 +340,8 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, wo
                 DropdownMenuItem(text = { Text("Interrupt (Ctrl-C)", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onStop() })
             }
         }
+        if (uploading) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+        else IconButton(onClick = onAttach, enabled = enabled && !busy) { Icon(Icons.Filled.AttachFile, contentDescription = "Attach image") }
         if (working) IconButton(onClick = onStop, enabled = enabled) { Icon(Icons.Filled.Stop, contentDescription = "Stop the agent", tint = MaterialTheme.colorScheme.error) }
         TextField(
             draft, onDraft, Modifier.weight(1f), placeholder = { Text("Message the agent") }, maxLines = 4, enabled = enabled,
