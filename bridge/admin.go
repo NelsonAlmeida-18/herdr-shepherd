@@ -82,6 +82,7 @@ func (s *server) panic(w http.ResponseWriter, r *http.Request, body []byte, d *d
 		return nil
 	}
 	s.devices.reset()
+	s.auto.clear()
 	os.Remove(s.pairingPath)
 	s.log.Warn("panic", "key", d.ID, "remote", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "all devices revoked"})
