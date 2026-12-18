@@ -33,6 +33,7 @@ class BridgeClient(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     val canWrite get() = writer != null
+    private val slowHttp = http.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
 
     suspend fun agents() = get<AgentList>("v1", "agents").agents
     suspend fun terminals() = get<TerminalList>("v1", "terminals").terminals
@@ -44,6 +45,28 @@ class BridgeClient(
 
     suspend fun changes(pane: String) = get<Changes>("v1", "agents", pane, "changes")
     suspend fun file(pane: String, path: String) = get<FileContent>("v1", "agents", pane, "file", query = listOf("path" to path))
+
+    suspend fun merge(pane: String) = get<MergeStatus>("v1", "agents", pane, "merge").pr
+    suspend fun turns(pane: String) = get<TurnList>("v1", "agents", pane, "turns").turns
+    suspend fun turn(pane: String, n: Int) = get<TurnDiff>("v1", "agents", pane, "turns", n.toString())
+    suspend fun autoApprove(pane: String) = get<AutoApproveStatus>("v1", "agents", pane, "autoapprove")
+    suspend fun dispatchTemplates() = get<DispatchTemplates>("v1", "dispatch", "templates")
+
+    suspend fun setViewed(pane: String, paths: List<String>, viewed: Boolean) {
+        post(buildJsonObject { putJsonArray("paths") { paths.forEach { add(JsonPrimitive(it)) } }; put("viewed", viewed) }, "v1", "agents", pane, "viewed")
+    }
+
+    /** 0 minutes cancels. */
+    suspend fun setAutoApprove(pane: String, minutes: Int) =
+        decode<AutoApproveStatus>(write("POST", buildJsonObject { put("minutes", minutes) }.toString().toByteArray(), "v1", "agents", pane, "autoapprove"), serializer())
+
+    /** The body is the raw image; the signature covers its hash like any other body. */
+    suspend fun upload(pane: String, image: ByteArray) =
+        decode<UploadResult>(write("POST", image, "v1", "agents", pane, "upload", contentType = "image/jpeg", client = slowHttp), serializer())
+
+    /** Creating the worktree and starting the agent can take ~40 s. */
+    suspend fun dispatch(template: String, prompt: String) =
+        decode<DispatchResult>(write("POST", buildJsonObject { put("template", template); put("prompt", prompt) }.toString().toByteArray(), "v1", "dispatch", client = slowHttp), serializer())
 
     /** `revision` binds the action to the screen the user actually looked at. */
     suspend fun sendKeys(keys: List<String>, pane: String, revision: Long) {
@@ -86,7 +109,7 @@ class BridgeClient(
     }.flowOn(Dispatchers.IO)
 
     internal suspend fun build(method: String, segments: List<String>, query: List<Pair<String, String>>, body: ByteArray, signer: RequestSigner,
-                               nonce: String = UUID.randomUUID().toString().replace("-", "")): Request {
+                               nonce: String = UUID.randomUUID().toString().replace("-", ""), contentType: String = "application/json"): Request {
         val url = base.newBuilder().apply {
             segments.forEach { addPathSegment(it) }
             query.forEach { (k, v) -> addQueryParameter(k, v) }
@@ -95,7 +118,7 @@ class BridgeClient(
         val ts = clock()
         val sig = signer.sign(signingString(method, uri, ts, nonce, body))
         return Request.Builder().url(url)
-            .method(method, if (method == "GET") null else body.toRequestBody("application/json".toMediaType()))
+            .method(method, if (method == "GET") null else body.toRequestBody(contentType.toMediaType()))
             .header("X-Key-Id", signer.keyId).header("X-Ts", ts.toString()).header("X-Nonce", nonce)
             .header("X-Sig", Base64.getEncoder().encodeToString(sig))
             .build()
@@ -106,14 +129,14 @@ class BridgeClient(
 
     private suspend fun post(body: JsonObject, vararg path: String) = write("POST", body.toString().toByteArray(), *path)
 
-    private suspend fun write(method: String, body: ByteArray, vararg path: String) {
+    private suspend fun write(method: String, body: ByteArray, vararg path: String, contentType: String = "application/json", client: OkHttpClient = http): String {
         val w = writer ?: throw BridgeException(BridgeException.Kind.Forbidden, "This device has read-only access.")
-        send(build(method, path.toList(), emptyList(), body, w))
+        return send(build(method, path.toList(), emptyList(), body, w, contentType = contentType), client)
     }
 
-    private suspend fun send(req: Request): String = withContext(Dispatchers.IO) {
+    private suspend fun send(req: Request, client: OkHttpClient = http): String = withContext(Dispatchers.IO) {
         try {
-            http.newCall(req).execute().use { r ->
+            client.newCall(req).execute().use { r ->
                 val text = r.body?.string().orEmpty()
                 if (r.code != 200) throw BridgeException.map(r.code, errorName(text))
                 text
