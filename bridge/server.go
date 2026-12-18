@@ -67,6 +67,9 @@ type server struct {
 	allowAuto     bool
 	auto          autoApprover
 	allowDispatch bool
+	bt            *btLid
+	btAvailable   bool
+	settingsPath  string
 	templatesFile string
 	disp          dispatcher
 }
@@ -96,6 +99,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/agents/{target}/upload", s.guardN(scopeWrite, maxUpload+1024, s.upload))
 	mux.HandleFunc("POST /v1/agents/{target}/autoapprove", s.guard(scopeWrite, s.autoApprove))
 	mux.HandleFunc("GET /v1/agents/{target}/autoapprove", s.guard(scopeRead, s.autoStatus))
+	mux.HandleFunc("GET /v1/settings", s.guard(scopeRead, s.getSettings))
+	mux.HandleFunc("POST /v1/settings", s.guard(scopeWrite, s.setSettings))
 	mux.HandleFunc("GET /v1/dispatch/templates", s.guard(scopeRead, s.dispatchTemplates))
 	mux.HandleFunc("POST /v1/dispatch", s.guard(scopeWrite, s.dispatch))
 	mux.HandleFunc("POST /v1/agents/{target}/prompt", s.guard(scopeWrite, s.prompt))
