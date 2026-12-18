@@ -1,5 +1,7 @@
 import Foundation
 
+struct BluetoothLidReply: Decodable { let bluetoothLid: BluetoothLid }
+
 public struct BridgeClient: Sendable {
     public let base: URL
     let reader: any RequestSigner
@@ -116,6 +118,16 @@ public struct BridgeClient: Sendable {
     /// 0 minutes cancels.
     public func setAutoApprove(minutes: Int, pane: String) async throws {
         try await write("/v1/agents/\(pane)/autoapprove", ["minutes": minutes])
+    }
+
+    public func bluetoothLid() async throws -> BluetoothLid {
+        try await send(request("GET", "/v1/settings", signer: reader), as: BluetoothLidReply.self).bluetoothLid
+    }
+
+    public func setBluetoothLid(_ on: Bool) async throws -> BluetoothLid {
+        guard let writer else { throw BridgeError.forbidden }
+        let body = try JSONSerialization.data(withJSONObject: ["bluetooth_lid": on])
+        return try await send(request("POST", "/v1/settings", body: body, signer: writer), as: BluetoothLidReply.self).bluetoothLid
     }
 
     public func dispatchTemplates() async throws -> DispatchTemplates {

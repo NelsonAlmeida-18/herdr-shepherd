@@ -247,6 +247,11 @@ import Testing
         #expect(try decode(#"{"available":false,"enabled":false}"#, as: AutoApproveStatus.self).until == nil)
     }
 
+    @Test func bluetoothSettingsDecode() throws {
+        let r: BluetoothLidReply = try decode(#"{"bluetooth_lid":{"available":true,"enabled":false}}"#)
+        #expect(r.bluetoothLid == BluetoothLid(available: true, enabled: false))
+    }
+
     @Test func imageDownscaleMath() {
         #expect(fittedSize(CGSize(width: 4000, height: 3000)) == CGSize(width: 1600, height: 1200))
         #expect(fittedSize(CGSize(width: 900, height: 2400)) == CGSize(width: 600, height: 1600))
