@@ -62,6 +62,7 @@ func main() {
 	ntfyDone := fs.Bool("ntfy-finished", false, "also alert when an agent finishes")
 	ntfyAlways := fs.Bool("ntfy-always", false, "alert even while you are using this Mac (default: skip alerts after keyboard/mouse input in the last minute)")
 	noTurns := fs.Bool("no-turns", false, "do not record per-turn checkpoints (they write unreferenced objects into the repos your agents work in)")
+	allowAuto := fs.Bool("allow-autoapprove", false, "let a paired phone turn on timed auto-approve of low-risk (read-only command) prompts; off unless you opt in here")
 	fs.Parse(os.Args[1:])
 	if *ntfy != "" {
 		must(validNtfyURL(*ntfy))
@@ -79,7 +80,7 @@ func main() {
 		h: herdr{*sock}, devices: &deviceStore{path: *devs}, now: time.Now,
 		log:      slog.New(slog.NewJSONHandler(af, nil)),
 		authFail: newBucket(0.2, 10), reads: map[string]*bucket{}, writes: map[string]*bucket{},
-		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5),
+		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5), allowAuto: *allowAuto,
 		reviews: reviewStore{path: filepath.Join(configDir(), "reviewed.json")}, tt: newTurnTracker(),
 		uploadDir: filepath.Join(configDir(), "uploads"),
 	}
@@ -90,6 +91,9 @@ func main() {
 	}
 	if !*noTurns {
 		go s.trackTurns(3 * time.Second)
+	}
+	if *allowAuto {
+		go s.autoLoop(2 * time.Second)
 	}
 	if *ntfy != "" {
 		go s.watch(*ntfy, *ntfyDone, *ntfyAlways, 3*time.Second)
