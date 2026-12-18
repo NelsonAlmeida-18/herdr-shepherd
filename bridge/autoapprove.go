@@ -129,7 +129,7 @@ func (s *server) autoStep() {
 		if e == nil {
 			continue
 		}
-		res, err := s.h.call("agent.read", map[string]any{"target": x.PaneID, "source": "recent", "lines": 120, "strip_ansi": true, "format": "text"})
+		res, err := s.h.read("agent.read", map[string]any{"target": x.PaneID, "source": "recent", "lines": 120, "strip_ansi": true, "format": "text"})
 		if err != nil {
 			continue
 		}

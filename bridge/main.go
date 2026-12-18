@@ -27,6 +27,10 @@ func main() {
 		devicesCmd(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "notes" {
+		notesCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "doctor" {
 		doctorCmd(os.Args[2:])
 		return
@@ -87,7 +91,7 @@ func main() {
 		log:      slog.New(slog.NewJSONHandler(af, nil)),
 		authFail: newBucket(0.2, 10), reads: map[string]*bucket{}, writes: map[string]*bucket{},
 		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5), allowAuto: *allowAuto, allowDispatch: *allowDispatch, bt: newBtLid(), btAvailable: *btLidFlag,
-		reviews: reviewStore{path: filepath.Join(configDir(), "reviewed.json")}, tt: newTurnTracker(),
+		reviews: reviewStore{path: filepath.Join(configDir(), "reviewed.json")}, notes: noteStore{path: filepath.Join(configDir(), "notes.json")}, tt: newTurnTracker(),
 		uploadDir: filepath.Join(configDir(), "uploads"),
 	}
 	srv := &http.Server{

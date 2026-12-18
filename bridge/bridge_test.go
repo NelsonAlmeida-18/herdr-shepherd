@@ -74,6 +74,10 @@ func (f *fakeHerdr) serve(c net.Conn) {
 	case "agent.list":
 		reply(`{"type":"agent_list","agents":[{"pane_id":"w1:p1","cwd":` + strconv.Quote(fakeCwd) + `,"agent":` + strconv.Quote(fakeAgent) + `,"agent_session":{"kind":"id","value":` + strconv.Quote(fakeSession) + `},"agent_status":"blocked","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"t1","focused":true,"revision":1},{"pane_id":"w1:p2","agent":null,"agent_status":"unknown","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"t2","focused":false,"revision":1}]}`)
 	case "agent.read":
+		if fakeNotIdle && strings.Contains(string(req.Params), `"recent"`) {
+			fmt.Fprintf(c, `{"id":%q,"error":{"code":"agent_not_idle","message":"agent is not idle"}}`+"\n", req.ID)
+			return
+		}
 		if fakeReadText != "" {
 			reply(`{"type":"pane_read","read":{"pane_id":"w1:p1","text":` + string(mustJSON(fakeReadText)) + `,"revision":` + strconv.Itoa(fakeRev) + `}}`)
 			return
@@ -196,6 +200,7 @@ func (e *env) do(t *testing.T, method, path string, o opts) (int, string) {
 
 var (
 	fakeReadText string
+	fakeNotIdle  bool
 	fakeRev      = 7
 	fakeCwd      = "/nonexistent"
 	fakeAgent    = "claude"
@@ -216,6 +221,61 @@ func TestReadAndSanitize(t *testing.T) {
 	json.Unmarshal([]byte(body), &out)
 	if out.Text != "hello  key [redacted]\nAllow? (y/n)" {
 		t.Fatalf("unsanitized: %q", out.Text)
+	}
+}
+
+func TestScreenFallsBackWhenAgentNotIdle(t *testing.T) {
+	e := newEnv(t)
+	fakeNotIdle = true
+	t.Cleanup(func() { fakeNotIdle = false })
+	code, body := e.do(t, "GET", "/v1/agents/w1:p1/screen", opts{id: "r", key: e.read})
+	if code != 200 || !strings.Contains(body, "Allow?") {
+		t.Fatal(code, body)
+	}
+}
+
+func TestNotes(t *testing.T) {
+	e := newEnv(t)
+	post := func(body string) (int, string) {
+		e.now = e.now.Add(2 * time.Second)
+		return e.do(t, "POST", "/v1/agents/w1:p1/notes", opts{id: "w", key: e.write, body: body})
+	}
+	if code, body := post(`{"text":"  remember the flaky test  "}`); code != 200 || !strings.Contains(body, `"text":"remember the flaky test"`) || !strings.Contains(body, `"from":"phone"`) {
+		t.Fatal(code, body)
+	}
+	for _, bad := range []string{`{}`, `{"text":"x","delete":"y"}`, `{"text":"   "}`, `{"text":"` + strings.Repeat("a", maxNoteLen+1) + `"}`} {
+		if code, _ := post(bad); code != 400 {
+			t.Fatalf("%.30s: %d", bad, code)
+		}
+	}
+	if code, _ := e.do(t, "POST", "/v1/agents/w1:p1/notes", opts{id: "r", key: e.read, body: `{"text":"x"}`}); code != 403 {
+		t.Fatal("read key wrote a note", code)
+	}
+	if code, _ := e.do(t, "POST", "/v1/agents/w9:p9/notes", opts{id: "w", key: e.write, body: `{"text":"x"}`}); code != 404 {
+		t.Fatal("note on a non-agent pane", code)
+	}
+	_, body := e.do(t, "GET", "/v1/agents/w1:p1/notes", opts{id: "r", key: e.read})
+	var got struct{ Notes []note }
+	json.Unmarshal([]byte(body), &got)
+	if len(got.Notes) != 1 {
+		t.Fatal(body)
+	}
+	if code, body := post(`{"delete":"` + got.Notes[0].ID + `"}`); code != 200 || strings.Contains(body, "flaky") {
+		t.Fatal(code, body)
+	}
+}
+
+func TestNoteStorePersistsAcrossProcesses(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "notes.json")
+	a, b := &noteStore{path: p}, &noteStore{path: p}
+	if err := a.add("k", "from the pc", "pc", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.list("k"); len(got) != 1 || got[0].From != "pc" {
+		t.Fatal(got)
+	}
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+		t.Fatal(fi.Mode())
 	}
 }
 

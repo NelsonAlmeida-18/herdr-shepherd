@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"time"
@@ -64,6 +65,24 @@ func parseEnvelope(line []byte) (json.RawMessage, error) {
 		return nil, e.Error
 	}
 	return e.Result, nil
+}
+
+// read fetches recent terminal text. Full-screen agents (Claude, OpenCode) can only page back through their
+// history while idle, so a long `recent` read of a working or blocked agent fails with agent_not_idle; fall back
+// to the visible screen, which is what the phone needs to answer a prompt.
+func (h herdr) read(method string, params map[string]any) (json.RawMessage, error) {
+	res, err := h.call(method, params)
+	var he *herdrErr
+	if errors.As(err, &he) && he.Code == "agent_not_idle" {
+		vis := map[string]any{}
+		for k, v := range params {
+			vis[k] = v
+		}
+		vis["source"] = "visible"
+		delete(vis, "lines")
+		return h.call(method, vis)
+	}
+	return res, err
 }
 
 // call performs one request/response round trip on a fresh connection.
