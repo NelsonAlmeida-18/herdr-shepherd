@@ -205,3 +205,65 @@ import Testing
         #expect(p.count == "Review comment on p line 1 (old):\n> ".count + 200 + 1 + 1000)
     }
 }
+
+@Suite struct ReviewFeatureTests {
+    private func decode<T: Decodable>(_ j: String, as: T.Type = T.self) throws -> T {
+        let d = JSONDecoder(); d.keyDecodingStrategy = .convertFromSnakeCase
+        return try d.decode(T.self, from: Data(j.utf8))
+    }
+
+    @Test func viewedFlagDefaultsToFalse() throws {
+        let c: Changes = try decode(#"{"root":"r","branch":"b","files":[{"path":"a","status":"M","viewed":true},{"path":"b","status":"??"}],"diff":"","truncated":false}"#)
+        #expect(c.files.map(\.viewed) == [true, false])
+    }
+
+    @Test func mergeWithoutPullRequest() throws {
+        #expect(try decode(#"{"pr":null}"#, as: MergeStatus.self).pr == nil)
+    }
+
+    @Test func mergeReadiness() throws {
+        func pr(threads: Int, blockers: String, ready: Bool) throws -> PullRequest {
+            try decode(#"{"pr":{"number":7,"title":"T","url":"https://github.com/o/r/pull/7","state":"OPEN","draft":false,"checks":[{"name":"ci","state":"fail"}],"check_counts":{"pass":2,"fail":1},"unresolved_threads":\#(threads),"open_todos":0,"blockers":\#(blockers),"ready":\#(ready)}}"#, as: MergeStatus.self).pr!
+        }
+        let ok = try pr(threads: 0, blockers: "null", ready: true)
+        #expect(ok.readiness == .ready && ok.count("pass") == 2 && ok.count("pending") == 0)
+        // The bridge reports ready=false with no blockers when it couldn't read the threads: never show that as ready.
+        let unknown = try pr(threads: -1, blockers: "null", ready: false)
+        #expect(unknown.readiness == .unconfirmed && unknown.reasons == ["Couldn't check review threads"])
+        #expect(try pr(threads: -1, blockers: "null", ready: true).readiness == .unconfirmed)
+        let blocked = try pr(threads: 2, blockers: #"["2 unresolved review thread(s)"]"#, ready: false)
+        #expect(blocked.readiness == .blocked && blocked.reasons.count == 1)
+    }
+
+    @Test func turnsTemplatesAndAutoApprove() throws {
+        let t: Turns = try decode(#"{"turns":[{"n":3,"started":"2026-12-18T17:00:00.123456789Z","ended":"2026-12-18T17:05:00Z","files":2,"running":false}],"running":true}"#)
+        #expect(t.running && t.turns[0].n == 3 && t.turns[0].startedAt == ISO8601DateFormatter().date(from: "2026-12-18T17:00:00Z"))
+        let d: TurnDiff = try decode(#"{"n":3,"diff":"diff --git a/x b/x","truncated":true}"#)
+        #expect(d.truncated)
+        let tpl: DispatchTemplates = try decode(#"{"available":true,"templates":[{"name":"Fix bug","agent":"claude","repo":"proj"}]}"#)
+        #expect(tpl.templates.map(\.name) == ["Fix bug"])
+        let a: AutoApproveStatus = try decode(#"{"available":true,"enabled":true,"until":"2026-12-18T17:30:00.5+01:00","approved":4}"#)
+        #expect(a.enabled && a.untilDate == ISO8601DateFormatter().date(from: "2026-12-18T16:30:00Z") && a.approved == 4)
+        #expect(try decode(#"{"available":false,"enabled":false}"#, as: AutoApproveStatus.self).until == nil)
+    }
+
+    @Test func imageDownscaleMath() {
+        #expect(fittedSize(CGSize(width: 4000, height: 3000)) == CGSize(width: 1600, height: 1200))
+        #expect(fittedSize(CGSize(width: 900, height: 2400)) == CGSize(width: 600, height: 1600))
+        #expect(fittedSize(CGSize(width: 800, height: 600)) == CGSize(width: 800, height: 600))
+    }
+
+    @Test func uploadSignsRawBodyAndDispatchErrorsMap() async throws {
+        let signer = SoftwareSigner(keyID: "phone-write")
+        let c = try BridgeClient(base: URL(string: "https://mac.tailnet.ts.net")!, reader: signer, writer: signer)
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 1, 2])
+        let req = try await c.request("POST", "/v1/agents/w1:p1/upload", body: png, contentType: "application/octet-stream", signer: signer,
+                                      now: Date(timeIntervalSince1970: 1_800_000_000), nonce: "n")
+        #expect(req.httpBody == png && req.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream")
+        let sig = Data(base64Encoded: try #require(req.value(forHTTPHeaderField: "X-Sig")))!
+        let msg = signingString(method: "POST", requestURI: "/v1/agents/w1:p1/upload", ts: 1_800_000_000, nonce: "n", body: png)
+        #expect(try signer.key.publicKey.isValidSignature(.init(derRepresentation: sig), for: msg))
+        #expect(BridgeClient.map(429, Data(#"{"error":"dispatch_limit"}"#.utf8)) != .rateLimited)
+        #expect(BridgeClient.map(403, Data(#"{"error":"autoapprove_disabled"}"#.utf8)) != .forbidden)
+    }
+}

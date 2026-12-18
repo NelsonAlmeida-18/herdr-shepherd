@@ -104,7 +104,16 @@ public enum BridgeError: Error, Equatable, LocalizedError {
 public struct ChangedFile: Codable, Hashable, Sendable {
     public let path: String
     public let status: String
+    /// Review checklist state kept by the bridge; resets when the file changes again.
+    public let viewed: Bool
     public var untracked: Bool { status == "??" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        path = try c.decode(String.self, forKey: .path)
+        status = try c.decode(String.self, forKey: .status)
+        viewed = try c.decodeIfPresent(Bool.self, forKey: .viewed) ?? false
+    }
 }
 
 public struct Changes: Codable, Sendable {
@@ -170,4 +179,98 @@ public struct Transcript: Codable, Sendable {
     public let total: Int
     public let hasMore: Bool
     public let messages: [ChatMessage]
+}
+
+/// Go's RFC 3339 times carry up to nanoseconds, which ISO8601DateFormatter can't parse.
+public func bridgeDate(_ s: String) -> Date? {
+    let t = s.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
+    guard let d = ISO8601DateFormatter().date(from: t), d.timeIntervalSince1970 > 0 else { return nil }
+    return d
+}
+
+public struct PullRequest: Decodable, Hashable, Sendable {
+    public struct Check: Decodable, Hashable, Sendable {
+        public let name: String
+        public let state: String // pass | fail | pending | skipped
+    }
+    public enum Readiness: Sendable { case ready, blocked, unconfirmed }
+
+    public let number: Int
+    public let title: String
+    public let url: String
+    public let state: String
+    public let draft: Bool
+    public let checks: [Check]
+    public let checkCounts: [String: Int]?
+    /// -1 when the bridge could not ask GitHub.
+    public let unresolvedThreads: Int
+    public let openTodos: Int
+    public let blockers: [String]?
+    public let ready: Bool
+
+    public func count(_ state: String) -> Int { checkCounts?[state] ?? checks.filter { $0.state == state }.count }
+    public var threadsKnown: Bool { unresolvedThreads >= 0 }
+    /// Never "ready" while the review threads are unknown, whatever the bridge says.
+    public var readiness: Readiness {
+        if !blockers.orEmpty.isEmpty { return .blocked }
+        return ready && threadsKnown ? .ready : .unconfirmed
+    }
+    public var reasons: [String] { blockers.orEmpty + (threadsKnown ? [] : ["Couldn't check review threads"]) }
+}
+
+private extension Optional where Wrapped == [String] { var orEmpty: [String] { self ?? [] } }
+
+/// `pr` is nil when the branch has no pull request.
+public struct MergeStatus: Decodable, Sendable { public let pr: PullRequest? }
+
+public struct Turn: Decodable, Identifiable, Hashable, Sendable {
+    public var id: Int { n }
+    public let n: Int
+    public let started: String
+    public let ended: String?
+    public let files: Int
+    public let running: Bool
+    public var startedAt: Date? { bridgeDate(started) }
+}
+
+public struct Turns: Decodable, Sendable {
+    public let turns: [Turn] // newest first
+    public let running: Bool
+}
+
+public struct TurnDiff: Decodable, Sendable {
+    public let n: Int
+    public let diff: String
+    public let truncated: Bool
+}
+
+public struct DispatchTemplate: Decodable, Identifiable, Hashable, Sendable {
+    public var id: String { name }
+    public let name: String
+    public let agent: String
+    public let repo: String
+}
+
+public struct DispatchTemplates: Decodable, Sendable {
+    public let available: Bool
+    public let templates: [DispatchTemplate]
+}
+
+public struct DispatchResult: Decodable, Sendable {
+    public let status: String
+    public let pane: String
+    public let branch: String
+}
+
+public struct AutoApproveStatus: Decodable, Sendable {
+    public let available: Bool
+    public let enabled: Bool
+    public let until: String?
+    public let approved: Int?
+    public var untilDate: Date? { until.flatMap(bridgeDate) }
+}
+
+public struct Upload: Decodable, Sendable {
+    public let path: String
+    public let bytes: Int
 }
