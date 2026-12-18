@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,10 +29,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -38,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,12 +61,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.bridge.Changes
 import dev.herdrmobile.bridge.DiffKind
+import dev.herdrmobile.bridge.DiffRef
+import dev.herdrmobile.bridge.MAX_COMMENT
+import dev.herdrmobile.bridge.numberDiffLines
+import dev.herdrmobile.bridge.reviewPrompt
 import dev.herdrmobile.bridge.FileContent
 import dev.herdrmobile.bridge.FileDiff
 import dev.herdrmobile.bridge.Status
 import dev.herdrmobile.bridge.parseDiff
 import dev.herdrmobile.friendly
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +84,7 @@ fun ChangesScreen(model: AppModel, paneId: String, onBack: () -> Unit, onFile: (
         try { changes = client.changes(paneId) } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
     }
     val diffs = remember(changes) { changes?.let { parseDiff(it.diff) }.orEmpty() }
+    var comment by remember { mutableStateOf<Pair<String, DiffRef>?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -88,7 +102,7 @@ fun ChangesScreen(model: AppModel, paneId: String, onBack: () -> Unit, onFile: (
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 val shown = diffs.map { it.path }.toSet()
-                items(diffs, key = { "d-" + it.path }) { d -> DiffCard(d) { onFile(d.path) } }
+                items(diffs, key = { "d-" + it.path }) { d -> DiffCard(d, onOpen = { onFile(d.path) }, onComment = { comment = d.path to it }) }
                 // Untracked files have no diff: offer them as plain files.
                 items(c.files.filter { it.path !in shown }, key = { "f-" + it.path }) { f ->
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
@@ -101,11 +115,53 @@ fun ChangesScreen(model: AppModel, paneId: String, onBack: () -> Unit, onFile: (
             }
         }
     }
+
+    comment?.let { (path, ref) -> CommentSheet(model, paneId, path, ref) { comment = null } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CommentSheet(model: AppModel, paneId: String, path: String, ref: DiffRef, onDone: () -> Unit) {
+    val client = model.client ?: return
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDone, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("$path · line ${ref.line} (${if (ref.isNew) "new" else "old"})", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(ref.text.ifEmpty { " " }, Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+                fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            OutlinedTextField(text, { text = it.take(MAX_COMMENT) }, Modifier.fillMaxWidth(), label = { Text("Comment") }, minLines = 3, maxLines = 6,
+                supportingText = { Text("${text.length}/$MAX_COMMENT") }, enabled = !busy && !sent)
+            when {
+                sent -> Text("Sent to the agent.", color = Status.Done.color, style = MaterialTheme.typography.bodyMedium)
+                problem != null -> Text(problem!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                !client.canWrite -> Text("Read-only. Pair the write key in Settings to send comments.", style = MaterialTheme.typography.bodySmall)
+            }
+            Button(
+                onClick = {
+                    busy = true; problem = null
+                    scope.launch {
+                        try {
+                            client.prompt(reviewPrompt(path, ref, text), paneId, client.screen(paneId, 1).revision)
+                            sent = true; delay(700); onDone()
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
+                        busy = false
+                    }
+                },
+                enabled = client.canWrite && text.isNotBlank() && !busy && !sent, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) { Text(if (busy) "Sending…" else "Send to agent") }
+        }
+    }
 }
 
 @Composable
-private fun DiffCard(d: FileDiff, onOpen: () -> Unit) {
+private fun DiffCard(d: FileDiff, onOpen: () -> Unit, onComment: (DiffRef) -> Unit) {
     var expanded by remember { mutableStateOf(true) }
+    val refs = remember(d) { numberDiffLines(d.lines) }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(d.path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -115,15 +171,17 @@ private fun DiffCard(d: FileDiff, onOpen: () -> Unit) {
         }
         if (expanded) Box(Modifier.horizontalScroll(rememberScrollState())) {
             Column(Modifier.padding(bottom = 8.dp)) {
-                d.lines.forEach { l ->
+                d.lines.forEachIndexed { i, l ->
                     val (bg, fg) = when (l.kind) {
                         DiffKind.Add -> Status.Done.color.copy(alpha = 0.16f) to MaterialTheme.colorScheme.onSurface
                         DiffKind.Del -> MaterialTheme.colorScheme.error.copy(alpha = 0.14f) to MaterialTheme.colorScheme.onSurface
                         DiffKind.Hunk -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) to MaterialTheme.colorScheme.primary
                         else -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
                     }
+                    val ref = refs[i]
                     Text(l.text.ifEmpty { " " }, color = fg, fontFamily = FontFamily.Monospace, fontSize = 11.sp, softWrap = false,
-                        modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 12.dp, vertical = 1.dp))
+                        modifier = Modifier.fillMaxWidth().background(bg).then(if (ref != null) Modifier.clickable(onClickLabel = "Comment on line ${ref.line}") { onComment(ref) } else Modifier)
+                            .padding(horizontal = 12.dp, vertical = 1.dp))
                 }
             }
         }

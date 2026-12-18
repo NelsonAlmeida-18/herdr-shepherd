@@ -46,6 +46,14 @@ public struct Prompt: Codable, Sendable {
     public let question: String
     public let context: String?
     public let options: [PromptOption]
+    public let kind: String?
+    public let command: String?
+    public let risk: Risk?
+}
+
+public struct Risk: Codable, Hashable, Sendable {
+    public let level: String
+    public let tags: [String]?
 }
 
 public struct PromptOption: Codable, Identifiable, Hashable, Sendable {
