@@ -66,6 +66,11 @@ func transcriptPath(agent, id string) (string, bool) {
 		if len(m) > 0 {
 			return m[0], true
 		}
+	case "codex":
+		m, _ := filepath.Glob(filepath.Join(home, ".codex", "sessions", "*", "*", "*", "rollout-*-"+id+".jsonl"))
+		if len(m) > 0 {
+			return m[0], true
+		}
 	case "copilot":
 		p := filepath.Join(home, ".copilot", "session-state", id, "events.jsonl")
 		if _, err := os.Lstat(p); err == nil {
@@ -145,6 +150,40 @@ func parseCopilot(line []byte, add func(role, text, ts string)) {
 	}
 }
 
+// parseCodex reads Codex CLI rollout files: the user's and the assistant's messages, plus a one-line
+// summary per tool call. Reasoning, patches and tool output are skipped.
+func parseCodex(line []byte, add func(role, text, ts string)) {
+	var d struct {
+		Type      string `json:"type"`
+		Timestamp string `json:"timestamp"`
+		Payload   struct {
+			Type      string `json:"type"`
+			Message   string `json:"message"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal(line, &d) != nil {
+		return
+	}
+	p := d.Payload
+	switch {
+	case d.Type == "event_msg" && p.Type == "user_message":
+		add("user", p.Message, d.Timestamp)
+	case d.Type == "event_msg" && p.Type == "agent_message":
+		add("assistant", p.Message, d.Timestamp)
+	case d.Type == "response_item" && p.Type == "function_call":
+		var in map[string]any
+		json.Unmarshal([]byte(p.Arguments), &in)
+		if c := str(in, "cmd"); c != "" {
+			in["command"] = c
+		}
+		add("tool", toolLine(p.Name, in), d.Timestamp)
+	case d.Type == "response_item" && p.Type == "custom_tool_call":
+		add("tool", p.Name, d.Timestamp)
+	}
+}
+
 func loadTranscript(agent, path string) ([]chatMsg, error) {
 	fi, err := os.Lstat(path)
 	if err != nil || !fi.Mode().IsRegular() {
@@ -178,9 +217,12 @@ func loadTranscript(agent, path string) ([]chatMsg, error) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 1<<20), maxLine)
 	for sc.Scan() {
-		if agent == "claude" {
+		switch agent {
+		case "claude":
 			parseClaude(sc.Bytes(), add)
-		} else {
+		case "codex":
+			parseCodex(sc.Bytes(), add)
+		default:
 			parseCopilot(sc.Bytes(), add)
 		}
 	}
