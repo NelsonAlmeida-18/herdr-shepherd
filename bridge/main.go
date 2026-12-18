@@ -61,6 +61,7 @@ func main() {
 	ntfy := fs.String("ntfy", "", "push alerts to this ntfy topic URL when an agent needs you (https://ntfy.sh/<unguessable-topic>)")
 	ntfyDone := fs.Bool("ntfy-finished", false, "also alert when an agent finishes")
 	ntfyAlways := fs.Bool("ntfy-always", false, "alert even while you are using this Mac (default: skip alerts after keyboard/mouse input in the last minute)")
+	noTurns := fs.Bool("no-turns", false, "do not record per-turn checkpoints (they write unreferenced objects into the repos your agents work in)")
 	fs.Parse(os.Args[1:])
 	if *ntfy != "" {
 		must(validNtfyURL(*ntfy))
@@ -79,11 +80,15 @@ func main() {
 		log:      slog.New(slog.NewJSONHandler(af, nil)),
 		authFail: newBucket(0.2, 10), reads: map[string]*bucket{}, writes: map[string]*bucket{},
 		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5),
+		reviews: reviewStore{path: filepath.Join(configDir(), "reviewed.json")}, tt: newTurnTracker(),
 	}
 	srv := &http.Server{
 		Addr: *addr, Handler: s.routes(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 8 << 10,
+	}
+	if !*noTurns {
+		go s.trackTurns(3 * time.Second)
 	}
 	if *ntfy != "" {
 		go s.watch(*ntfy, *ntfyDone, *ntfyAlways, 3*time.Second)
