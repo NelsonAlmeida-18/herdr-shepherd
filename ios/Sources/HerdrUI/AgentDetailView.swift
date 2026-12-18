@@ -14,6 +14,7 @@ struct AgentDetailView: View {
     @State private var sentCount = 0
     @State private var lines = 200
     @State private var dictation = Dictation()
+    @State private var dictated = false
 
     private var current: Agent { model.agents.first { $0.id == agent.id } ?? agent }
     private var gone: Bool { !model.agents.contains { $0.id == agent.id } && model.loaded }
@@ -78,6 +79,12 @@ struct AgentDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             } else {
                 if current.agentStatus == .blocked { answerRow }
+                // Dictation never sends by itself: one deliberate tap, after you have read what was heard.
+                if dictated, !dictation.listening, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button { send(text: draft) } label: {
+                        Label("Send: \(draft)", systemImage: "paperplane.fill").lineLimit(1).frame(maxWidth: .infinity, minHeight: 32)
+                    }.buttonStyle(.borderedProminent)
+                }
                 composer
                 unlockChip
             }
@@ -137,7 +144,7 @@ struct AgentDetailView: View {
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             if dictation.available {
-                Button { dictation.toggle(base: draft) { draft = $0 } } label: {
+                Button { dictation.toggle(base: draft) { draft = $0; dictated = true } } label: {
                     Label(dictation.listening ? "Stop dictating" : "Dictate", systemImage: dictation.listening ? "mic.fill" : "mic")
                         .labelStyle(.iconOnly).font(.title2)
                         .foregroundStyle(dictation.listening ? Color.red : Color.accentColor)
@@ -203,7 +210,7 @@ struct AgentDetailView: View {
             defer { busy = false }
             do {
                 if let keys { try await client.sendKeys(keys, pane: agent.paneId, revision: rev) }
-                if let text { try await client.prompt(text, pane: agent.paneId, revision: rev); draft = "" }
+                if let text { try await client.prompt(text, pane: agent.paneId, revision: rev); draft = ""; dictated = false }
                 sentCount += 1
             } catch let e as BridgeError where e == .staleScreen {
                 problem = e.errorDescription

@@ -46,6 +46,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Pairing code handed in by a `herdrbridge://pair` link. */
     var incomingCode by mutableStateOf<String?>(null)
 
+    /** Agent to open, handed in by a `herdrbridge://agent` link from a push alert. */
+    var openPane by mutableStateOf<String?>(null)
+
     /** What each blocked agent is asking, so the list can show it without opening the agent. */
     val questions = mutableStateMapOf<String, String>()
     private val questionAt = mutableMapOf<String, Long>()

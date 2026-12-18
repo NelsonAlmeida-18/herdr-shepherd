@@ -9,16 +9,25 @@ public struct RootView: View {
     @AppStorage("appLock") private var appLock = true
     @State private var unlocked = false
     @State private var backgroundedAt: Date?
+    @State private var path = NavigationPath()
 
     public init() {}
 
     private var covered: Bool { phase != .active || (appLock && !unlocked) }
 
     public var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             if model.client == nil { SetupView() } else { AgentListView() }
         }
         .tint(Theme.tint)
+        .onChange(of: model.openPane) { openPendingPane() }
+        .onChange(of: model.agents) { openPendingPane() } // a cold launch from an alert arrives before the list loads
+        // Only opens the agent; nothing is answered from a link.
+        .onOpenURL { u in
+            if let c = URLComponents(url: u, resolvingAgainstBaseURL: false), c.scheme == "herdrbridge", c.host == "agent" {
+                model.openPane = c.queryItems?.first { $0.name == "p" }?.value
+            }
+        }
         .accessibilityHidden(covered) // the cover is visual only; keep VoiceOver out of locked content
         .environment(model)
         .overlay {
@@ -48,6 +57,12 @@ public struct RootView: View {
                 if new == .background { model.stop() } // iOS suspends sockets anyway; stop cleanly
             }
         }
+    }
+
+    private func openPendingPane() {
+        guard let p = model.openPane, let a = model.agents.first(where: { $0.paneId == p }) else { return }
+        model.openPane = nil
+        path = NavigationPath([a])
     }
 
     private func unlock() async {

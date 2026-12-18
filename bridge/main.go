@@ -60,6 +60,7 @@ func main() {
 	noTerminals := fs.Bool("no-terminals", false, "do not expose non-agent panes (shells, editors) as read-only terminals")
 	ntfy := fs.String("ntfy", "", "push alerts to this ntfy topic URL when an agent needs you (https://ntfy.sh/<unguessable-topic>)")
 	ntfyDone := fs.Bool("ntfy-finished", false, "also alert when an agent finishes")
+	ntfyAlways := fs.Bool("ntfy-always", false, "alert even while you are using this Mac (default: skip alerts after keyboard/mouse input in the last minute)")
 	fs.Parse(os.Args[1:])
 	if *ntfy != "" {
 		must(validNtfyURL(*ntfy))
@@ -85,7 +86,7 @@ func main() {
 		MaxHeaderBytes: 8 << 10,
 	}
 	if *ntfy != "" {
-		go s.watch(*ntfy, *ntfyDone, 3*time.Second)
+		go s.watch(*ntfy, *ntfyDone, *ntfyAlways, 3*time.Second)
 	}
 	if *keepAwake {
 		// caffeinate exits by itself when this process does; -i blocks idle sleep, -s also blocks system sleep on AC power.

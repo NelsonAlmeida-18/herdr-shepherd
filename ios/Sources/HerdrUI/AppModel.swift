@@ -23,6 +23,8 @@ public final class AppModel {
     public private(set) var link: Link = .idle
     public private(set) var loaded = false
     public private(set) var hardwareBacked = true
+    /// Agent to open, handed in by a `herdrbridge://agent` link from a push alert.
+    public var openPane: String?
     /// What each blocked agent is asking (last screen lines), so the list can show it without opening the agent.
     public private(set) var questions: [String: String] = [:]
     @ObservationIgnored private var questionFetchedAt: [String: Date] = [:]
