@@ -55,17 +55,20 @@ type server struct {
 
 	noTerminals bool // hide read-only plain panes (shells, editors)
 
-	pairingPath string
-	auditPath   string
-	enrollMu    sync.Mutex
-	enrollRate  *bucket
-	reviews     reviewStore
-	gh          func(dir string, args ...string) ([]byte, error) // nil runs the real gh
-	mergeC      mergeCache
-	tt          turnTracker
-	uploadDir   string
-	allowAuto   bool
-	auto        autoApprover
+	pairingPath   string
+	auditPath     string
+	enrollMu      sync.Mutex
+	enrollRate    *bucket
+	reviews       reviewStore
+	gh            func(dir string, args ...string) ([]byte, error) // nil runs the real gh
+	mergeC        mergeCache
+	tt            turnTracker
+	uploadDir     string
+	allowAuto     bool
+	auto          autoApprover
+	allowDispatch bool
+	templatesFile string
+	disp          dispatcher
 }
 
 const (
@@ -93,6 +96,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/agents/{target}/upload", s.guardN(scopeWrite, maxUpload+1024, s.upload))
 	mux.HandleFunc("POST /v1/agents/{target}/autoapprove", s.guard(scopeWrite, s.autoApprove))
 	mux.HandleFunc("GET /v1/agents/{target}/autoapprove", s.guard(scopeRead, s.autoStatus))
+	mux.HandleFunc("GET /v1/dispatch/templates", s.guard(scopeRead, s.dispatchTemplates))
+	mux.HandleFunc("POST /v1/dispatch", s.guard(scopeWrite, s.dispatch))
 	mux.HandleFunc("POST /v1/agents/{target}/prompt", s.guard(scopeWrite, s.prompt))
 	mux.HandleFunc("POST /v1/agents/{target}/keys", s.guard(scopeWrite, s.keys))
 	mux.HandleFunc("GET /v1/devices", s.guard(scopeRead, s.listDevices))
