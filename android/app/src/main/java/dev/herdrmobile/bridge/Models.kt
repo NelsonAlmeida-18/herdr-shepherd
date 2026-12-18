@@ -73,7 +73,7 @@ data class AuditEntry(val time: String? = null, val msg: String = "", val key: S
 data class AuditList(val entries: List<AuditEntry>)
 
 @Serializable
-data class ChangedFile(val path: String, val status: String)
+data class ChangedFile(val path: String, val status: String, val viewed: Boolean = false)
 
 @Serializable
 data class Changes(val root: String, val branch: String, val files: List<ChangedFile>, val diff: String, val truncated: Boolean = false)
@@ -133,6 +133,11 @@ class BridgeException(val kind: Kind, message: String) : Exception(message) {
         fun map(code: Int, name: String): BridgeException = when {
             code == 403 && (name == "blocked_file" || name == "outside_repo") ->
                 BridgeException(Kind.Server, "This file can't be shown (credentials or outside the repo).")
+            code == 403 && name == "autoapprove_disabled" -> BridgeException(Kind.Forbidden, "Auto-approve is turned off on your computer.")
+            code == 403 && name == "dispatch_disabled" -> BridgeException(Kind.Forbidden, "Starting agents from the phone is turned off on your computer.")
+            code == 404 && name == "unknown_template" -> BridgeException(Kind.Server, "That template no longer exists. Close this and try again.")
+            code == 429 && name == "dispatch_limit" -> BridgeException(Kind.RateLimited, "Too many agents started this hour. Try again later.")
+            code == 415 && name == "not_an_image" -> BridgeException(Kind.Server, "That file isn't a supported image (png, jpg, gif or webp).")
             code == 401 -> BridgeException(Kind.Unauthorized, "The bridge rejected this device. Re-pair it on your computer.")
             code == 403 -> BridgeException(Kind.Forbidden, "This device has read-only access.")
             code == 429 -> BridgeException(Kind.RateLimited, "Too many requests. Wait a moment.")
