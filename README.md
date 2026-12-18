@@ -101,6 +101,10 @@ Write `~/.config/herdr-bridge/templates.json` on the Mac, then install with `--a
 
 The phone picks a template name and writes a prompt; the repo, agent and arguments always come from this file (re-read on every request). Each dispatch creates a new git worktree + branch `shepherd/<time>` through herdr, starts the agent and sends the prompt. One at a time, 20 per hour, every dispatch audit-logged (never the prompt text). herdr may ask you to trust a repository on the Mac first.
 
+### Session notes
+
+Each agent has a **Notes** page on the phone for things you want to remember (a failing test, what to check later). They live on the Mac in `~/.config/herdr-bridge/notes.json`; add or list them there with `herdr-bridge notes add --pane w2:p1 "text"`, `herdr-bridge notes [--pane w2:p1]`, `herdr-bridge notes rm --pane w2:p1 ID`. Notes are only stored; nothing reads them to the agent.
+
 ### Bluetooth earbuds and the lid
 
 Closing the lid doesn't stop earbuds from staying connected to a Mac that is kept awake. `brew install blueutil`, and the app gets a setting **Disconnect Bluetooth when the lid closes** (off by default; the Mac config allows it, `--bluetooth-lid=false` removes it). When on, the bridge disconnects connected **audio** devices (headsets, headphones, speakers; never keyboards or mice) when it sees the lid closed, and re-checks every 10 s while closed because earbuds auto-reconnect. They are not re-connected for you when the lid opens; they reconnect as usual. Unverified: macOS may ask Bluetooth permission for the launchd-run bridge the first time.

@@ -60,6 +60,7 @@ type server struct {
 	enrollMu      sync.Mutex
 	enrollRate    *bucket
 	reviews       reviewStore
+	notes         noteStore
 	gh            func(dir string, args ...string) ([]byte, error) // nil runs the real gh
 	mergeC        mergeCache
 	tt            turnTracker
@@ -93,6 +94,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/agents/{target}/turns/{n}", s.guard(scopeRead, s.turnDiff))
 	mux.HandleFunc("GET /v1/agents/{target}/merge", s.guard(scopeRead, s.merge))
 	mux.HandleFunc("POST /v1/agents/{target}/viewed", s.guard(scopeWrite, s.markViewed))
+	mux.HandleFunc("GET /v1/agents/{target}/notes", s.guard(scopeRead, s.listNotes))
+	mux.HandleFunc("POST /v1/agents/{target}/notes", s.guard(scopeWrite, s.editNotes))
 	mux.HandleFunc("GET /v1/terminals", s.guard(scopeRead, s.listTerminals))
 	mux.HandleFunc("GET /v1/terminals/{target}/screen", s.guard(scopeRead, s.terminalScreen))
 	mux.HandleFunc("GET /v1/events", s.guard(scopeRead, s.events))
@@ -199,6 +202,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func herdrFail(w http.ResponseWriter, err error) {
 	var he *herdrErr
 	if errors.As(err, &he) {
+		slog.Warn("herdr_error", "code", he.Code)
 		code := http.StatusBadGateway
 		if he.Code == "agent_blocked" {
 			code = http.StatusConflict
@@ -297,7 +301,7 @@ func (s *server) readScreen(w http.ResponseWriter, r *http.Request, method, key,
 		}
 		lines = n
 	}
-	res, err := s.h.call(method, map[string]any{key: pane, "source": "recent", "lines": lines, "strip_ansi": true, "format": "text"})
+	res, err := s.h.read(method, map[string]any{key: pane, "source": "recent", "lines": lines, "strip_ansi": true, "format": "text"})
 	if err != nil {
 		herdrFail(w, err)
 		return nil
