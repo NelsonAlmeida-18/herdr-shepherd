@@ -81,6 +81,7 @@ func main() {
 		authFail: newBucket(0.2, 10), reads: map[string]*bucket{}, writes: map[string]*bucket{},
 		auditPath: *auditPath, noTerminals: *noTerminals, pairingPath: *pairingPath, enrollRate: newBucket(0.5, 5),
 		reviews: reviewStore{path: filepath.Join(configDir(), "reviewed.json")}, tt: newTurnTracker(),
+		uploadDir: filepath.Join(configDir(), "uploads"),
 	}
 	srv := &http.Server{
 		Addr: *addr, Handler: s.routes(),
