@@ -101,6 +101,10 @@ Write `~/.config/herdr-bridge/templates.json` on the Mac, then install with `--a
 
 The phone picks a template name and writes a prompt; the repo, agent and arguments always come from this file (re-read on every request). Each dispatch creates a new git worktree + branch `shepherd/<time>` through herdr, starts the agent and sends the prompt. One at a time, 20 per hour, every dispatch audit-logged (never the prompt text). herdr may ask you to trust a repository on the Mac first.
 
+### Bluetooth earbuds and the lid
+
+Closing the lid doesn't stop earbuds from staying connected to a Mac that is kept awake. `brew install blueutil`, and the app gets a setting **Disconnect Bluetooth when the lid closes** (off by default; the Mac config allows it, `--bluetooth-lid=false` removes it). When on, the bridge disconnects connected **audio** devices (headsets, headphones, speakers; never keyboards or mice) when it sees the lid closed, and re-checks every 10 s while closed because earbuds auto-reconnect. They are not re-connected for you when the lid opens; they reconnect as usual. Unverified: macOS may ask Bluetooth permission for the launchd-run bridge the first time.
+
 ### Sleep and the lid
 
 Logs and state live in `~/.config/herdr-bridge/`. The bridge cannot keep a sleeping Mac reachable. `--keep-awake` blocks *idle* sleep and only holds on AC power; closing the lid still sleeps a MacBook unless an external display is attached (clamshell mode) or sleep is disabled system-wide (`sudo pmset -a disablesleep 1`, your choice). On battery with the lid closed the phone will lose it. Tailscale must also be running and serving the bridge: `herdr-bridge doctor` checks both.
