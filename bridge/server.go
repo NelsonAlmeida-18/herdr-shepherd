@@ -59,6 +59,8 @@ type server struct {
 	auditPath   string
 	enrollMu    sync.Mutex
 	enrollRate  *bucket
+	allowAuto   bool
+	auto        autoApprover
 }
 
 const (
@@ -79,6 +81,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/terminals", s.guard(scopeRead, s.listTerminals))
 	mux.HandleFunc("GET /v1/terminals/{target}/screen", s.guard(scopeRead, s.terminalScreen))
 	mux.HandleFunc("GET /v1/events", s.guard(scopeRead, s.events))
+	mux.HandleFunc("POST /v1/agents/{target}/autoapprove", s.guard(scopeWrite, s.autoApprove))
+	mux.HandleFunc("GET /v1/agents/{target}/autoapprove", s.guard(scopeRead, s.autoStatus))
 	mux.HandleFunc("POST /v1/agents/{target}/prompt", s.guard(scopeWrite, s.prompt))
 	mux.HandleFunc("POST /v1/agents/{target}/keys", s.guard(scopeWrite, s.keys))
 	mux.HandleFunc("GET /v1/devices", s.guard(scopeRead, s.listDevices))
