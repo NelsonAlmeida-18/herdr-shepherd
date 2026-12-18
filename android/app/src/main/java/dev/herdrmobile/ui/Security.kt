@@ -15,6 +15,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.bridge.AuditEntry
+import dev.herdrmobile.bridge.BluetoothLid
 import dev.herdrmobile.bridge.DeviceInfo
 import dev.herdrmobile.friendly
 import kotlinx.coroutines.CancellationException
@@ -54,13 +56,14 @@ fun SecurityScreen(model: AppModel, onBack: () -> Unit) {
     var audit by remember { mutableStateOf<List<AuditEntry>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<Ask?>(null) }
+    var bt by remember { mutableStateOf<BluetoothLid?>(null) }
 
     // Routine polling is hidden: only writes, failures and security events are interesting.
     suspend fun load() {
         try { devices = client.devices(); audit = client.audit(200).filter { it.method != "GET" || (it.status ?: 200) >= 400 }.take(40); error = null }
         catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.friendly() }
     }
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(); bt = runCatching { client.bluetoothLid() }.getOrNull() }
 
     // Revoking this phone (or panic) also removes the keys here; anything else just refreshes.
     fun act(a: Ask) = scope.launch {
@@ -80,6 +83,23 @@ fun SecurityScreen(model: AppModel, onBack: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            bt?.takeIf { it.available }?.let { b ->
+                Card("Computer") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Disconnect Bluetooth audio when the lid closes", style = MaterialTheme.typography.bodyLarge)
+                            Text("Headphones and earbuds only. Lets them switch back to your phone while the computer keeps running closed.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(b.enabled, enabled = client.canWrite, onCheckedChange = { on ->
+                            scope.launch {
+                                try { bt = client.setBluetoothLid(on); error = null }
+                                catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.friendly() }
+                            }
+                        })
+                    }
+                }
+            }
             Card("Paired devices") {
                 if (devices.isEmpty()) Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 devices.groupBy { it.name }.forEach { (name, keys) ->

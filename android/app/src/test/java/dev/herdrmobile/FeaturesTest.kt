@@ -4,7 +4,9 @@ import dev.herdrmobile.bridge.AutoApproveStatus
 import dev.herdrmobile.bridge.Changes
 import dev.herdrmobile.bridge.BridgeClient
 import dev.herdrmobile.bridge.BridgeException
+import dev.herdrmobile.bridge.BluetoothLid
 import dev.herdrmobile.bridge.BridgeJson
+import dev.herdrmobile.bridge.SettingsReply
 import dev.herdrmobile.bridge.DispatchTemplates
 import dev.herdrmobile.bridge.MergeStatus
 import dev.herdrmobile.bridge.Readiness
@@ -103,5 +105,10 @@ class FeaturesTest {
             try { c.dispatch("fix", "go"); fail() } catch (e: BridgeException) { assertEquals(BridgeException.Kind.RateLimited, e.kind); assertTrue(e.message!!.contains("hour")) }
             try { c.setAutoApprove("p1", 5); fail() } catch (e: BridgeException) { assertTrue(e.message!!.contains("Auto-approve")) }
         }
+    }
+
+    @Test fun bluetoothSettingsDecode() {
+        val r = BridgeJson.decodeFromString<SettingsReply>("""{"bluetooth_lid":{"available":true,"enabled":false}}""")
+        assertEquals(BluetoothLid(true, false), r.bluetoothLid)
     }
 }
