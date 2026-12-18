@@ -27,6 +27,10 @@ func main() {
 		devicesCmd(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "doctor" {
+		doctorCmd(os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "panic" {
 		panicCmd(os.Args[2:])
 		return
