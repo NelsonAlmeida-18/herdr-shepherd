@@ -262,6 +262,11 @@ public struct DispatchResult: Decodable, Sendable {
     public let branch: String
 }
 
+public struct BluetoothLid: Decodable, Sendable, Equatable {
+    public let available: Bool
+    public let enabled: Bool
+}
+
 public struct AutoApproveStatus: Decodable, Sendable {
     public let available: Bool
     public let enabled: Bool

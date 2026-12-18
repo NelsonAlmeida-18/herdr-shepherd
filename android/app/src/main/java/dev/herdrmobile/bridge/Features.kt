@@ -1,5 +1,6 @@
 package dev.herdrmobile.bridge
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -69,6 +70,12 @@ data class DispatchResult(val pane: String, val branch: String = "")
 
 @Serializable
 data class AutoApproveStatus(val available: Boolean = false, val enabled: Boolean = false, val until: String? = null, val approved: Int = 0)
+
+@Serializable
+data class BluetoothLid(val available: Boolean = false, val enabled: Boolean = false)
+
+@Serializable
+data class SettingsReply(@SerialName("bluetooth_lid") val bluetoothLid: BluetoothLid = BluetoothLid())
 
 @Serializable
 data class UploadResult(val path: String, val bytes: Long = 0)

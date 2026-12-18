@@ -178,9 +178,21 @@ struct SettingsView: View {
     @AppStorage("appLock") private var appLock = true
     @AppStorage(AuthWindow.ttlKey) private var authTTL = AuthWindow.defaultTTL
     @State private var confirmReset = false
+    @State private var bt: BluetoothLid?
+    @State private var btError: String?
 
     var body: some View {
         Form {
+            if let bt, bt.available {
+                Section {
+                    Toggle("Disconnect Bluetooth audio when the lid closes", isOn: Binding(get: { bt.enabled }, set: { setBT($0) }))
+                        .disabled(model.client?.canWrite != true)
+                } header: { Text("Computer") } footer: {
+                    Text(btError ?? (model.client?.canWrite == true
+                        ? "Headphones and earbuds only. Lets them switch back to your phone while the computer keeps running closed."
+                        : "Pair the write key to change this."))
+                }
+            }
             Section("Connection") {
                 LabeledContent("Bridge", value: UserDefaults.standard.string(forKey: AppModel.urlKey) ?? "-")
                 LabeledContent("Status", value: model.link.label)
@@ -217,9 +229,17 @@ struct SettingsView: View {
             } footer: { Text("Deletes this phone's keys. Also revoke them on the computer.") }
         }
         .navigationTitle("Settings")
+        .task { bt = try? await model.client?.bluetoothLid() }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .confirmationDialog("Forget this computer?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Delete keys and unpair", role: .destructive) { model.reset(); dismiss() }
         } message: { Text("Revoke this phone under Devices & activity first so its keys stop working on the computer.") }
+    }
+
+    private func setBT(_ on: Bool) {
+        Task {
+            do { bt = try await model.client?.setBluetoothLid(on); btError = nil }
+            catch { btError = error.localizedDescription }
+        }
     }
 }
