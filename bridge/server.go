@@ -63,6 +63,9 @@ type server struct {
 	gh          func(dir string, args ...string) ([]byte, error) // nil runs the real gh
 	mergeC      mergeCache
 	tt          turnTracker
+	uploadDir   string
+	allowAuto   bool
+	auto        autoApprover
 }
 
 const (
@@ -87,6 +90,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/terminals", s.guard(scopeRead, s.listTerminals))
 	mux.HandleFunc("GET /v1/terminals/{target}/screen", s.guard(scopeRead, s.terminalScreen))
 	mux.HandleFunc("GET /v1/events", s.guard(scopeRead, s.events))
+	mux.HandleFunc("POST /v1/agents/{target}/upload", s.guardN(scopeWrite, maxUpload+1024, s.upload))
+	mux.HandleFunc("POST /v1/agents/{target}/autoapprove", s.guard(scopeWrite, s.autoApprove))
+	mux.HandleFunc("GET /v1/agents/{target}/autoapprove", s.guard(scopeRead, s.autoStatus))
 	mux.HandleFunc("POST /v1/agents/{target}/prompt", s.guard(scopeWrite, s.prompt))
 	mux.HandleFunc("POST /v1/agents/{target}/keys", s.guard(scopeWrite, s.keys))
 	mux.HandleFunc("GET /v1/devices", s.guard(scopeRead, s.listDevices))
@@ -107,12 +113,26 @@ func (s *server) limiter(m map[string]*bucket, id string, rate, burst float64) *
 	return m[id]
 }
 
-func (s *server) guard(need string, h handler) http.HandlerFunc {
+func (s *server) guard(need string, h handler) http.HandlerFunc { return s.guardN(need, maxBody, h) }
+
+// guardN is guard with a per-route request body limit. The body is read in full before authentication
+// because the signature covers its hash.
+func (s *server) guardN(need string, limit int64, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		now := s.now()
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		if limit > maxBody { // don't buffer megabytes for a caller that can't be a write-scoped device
+			if d := s.devices.get(r.Header.Get("X-Key-Id")); d == nil || d.Scope != scopeWrite {
+				if !s.authFail.allow(now) {
+					http.Error(w, "slow down", http.StatusTooManyRequests)
+					return
+				}
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		if err != nil {
 			http.Error(w, "bad request", http.StatusRequestEntityTooLarge)
 			return
