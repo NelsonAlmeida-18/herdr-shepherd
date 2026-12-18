@@ -68,7 +68,11 @@ func parseEnvelope(line []byte) (json.RawMessage, error) {
 
 // call performs one request/response round trip on a fresh connection.
 func (h herdr) call(method string, params any) (json.RawMessage, error) {
-	c, r, err := h.dial(method, params, 10*time.Second)
+	return h.callWithin(method, params, 10*time.Second)
+}
+
+func (h herdr) callWithin(method string, params any, d time.Duration) (json.RawMessage, error) {
+	c, r, err := h.dial(method, params, d)
 	if err != nil {
 		return nil, err
 	}

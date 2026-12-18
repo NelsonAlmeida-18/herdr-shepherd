@@ -79,7 +79,15 @@ func (f *fakeHerdr) serve(c net.Conn) {
 			return
 		}
 		reply(`{"type":"pane_read","read":{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","source":"recent","format":"text","text":"\u001b[31mhello\u001b[0m \u001b]0;evil\u0007 key sk-abcdefghijklmnopqrstuvwx\r\nAllow? (y/n)","revision":7,"truncated":false}}`)
+	case "worktree.create":
+		reply(`{"type":"worktree_created","workspace":{"workspace_id":"w9"},"worktree":{"path":"/x"}}`)
+	case "agent.start":
+		reply(`{"type":"agent_started","agent":{"pane_id":"w9:p1"},"argv":["claude"]}`)
 	case "pane.list":
+		if strings.Contains(string(req.Params), "w9") {
+			reply(`{"type":"pane_list","panes":[{"pane_id":"w9:p1"}]}`)
+			return
+		}
 		reply(`{"type":"pane_list","panes":[{"pane_id":"w1:p1","agent":"claude","cwd":"/a","terminal_title_stripped":"agent"},{"pane_id":"w2:p1","cwd":"/home/u","terminal_title_stripped":"zsh \u001b[31m"}]}`)
 	case "pane.read":
 		reply(`{"type":"pane_read","read":{"pane_id":"w2:p1","text":"$ ls\r\nexport TOKEN=sk-abcdefghijklmnopqrstuvwx","revision":0,"truncated":true}}`)
