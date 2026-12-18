@@ -3,13 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -42,13 +45,18 @@ func secretPath(p string) bool {
 // git runs a read-only git command with every repo-controlled execution path switched off
 // (hooks, fsmonitor, external diff drivers, textconv, pagers, system/global config).
 func git(dir string, limit int64, args ...string) ([]byte, bool, error) {
+	return gitEnv(dir, nil, limit, args...)
+}
+
+// gitEnv is git with extra environment, used to point snapshotting at a private index file.
+func gitEnv(dir string, extra []string, limit int64, args ...string) ([]byte, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	full := append([]string{"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "diff.external=", "-c", "core.quotepath=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
-		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"}
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin", "HOME=/nonexistent", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C"}, extra...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, false, err
@@ -102,22 +110,30 @@ func (s *server) repoRoot(w http.ResponseWriter, r *http.Request) (string, bool)
 type changedFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"`
+	Viewed bool   `json:"viewed"`
+	fp     string // changes whenever the file's diff or contents change, so "viewed" resets on edits
 }
 
-func (s *server) changes(w http.ResponseWriter, r *http.Request, _ []byte, _ *device) map[string]any {
-	root, ok := s.repoRoot(w, r)
-	if !ok {
-		return nil
-	}
+type repoState struct {
+	root, branch string
+	files        []changedFile
+	diff         string
+	truncated    bool
+}
+
+// collect reads the working-tree state of a repo: changed files (minus credential files) and the diff against HEAD.
+func collect(root string) (*repoState, error) {
 	base := "HEAD"
 	if _, _, err := git(root, 64, "rev-parse", "--verify", "-q", "HEAD"); err != nil {
 		base = emptyTree
 	}
 	st, _, err := git(root, 1<<20, "status", "--porcelain=v1", "-z", "-uall")
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "git_failed"})
-		return nil
+		return nil, err
 	}
+	d, trunc, _ := git(root, maxDiffBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base)
+	diff := dropSecretSections(string(d))
+	sections := diffSections(diff)
 	files := []changedFile{}
 	parts := bytes.Split(st, []byte{0})
 	for i := 0; i < len(parts); i++ {
@@ -129,15 +145,58 @@ func (s *server) changes(w http.ResponseWriter, r *http.Request, _ []byte, _ *de
 		if p[0] == 'R' || p[0] == 'C' {
 			i++ // the rename's source path follows as its own entry
 		}
-		if !secretPath(path) {
-			files = append(files, changedFile{path, code})
+		if secretPath(path) {
+			continue
+		}
+		fp := ""
+		if sec, ok := sections[path]; ok {
+			fp = hashStr(code + sec)
+		} else if fi, err := os.Lstat(filepath.Join(root, path)); err == nil {
+			fp = hashStr(code + fi.ModTime().String() + strconv.FormatInt(fi.Size(), 10))
+		}
+		files = append(files, changedFile{Path: path, Status: code, fp: fp})
+	}
+	branch, _, _ := git(root, 256, "rev-parse", "--abbrev-ref", "HEAD")
+	return &repoState{root: root, branch: strings.TrimSpace(string(branch)), files: files, diff: diff, truncated: trunc}, nil
+}
+
+func hashStr(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+// diffSections maps a file path to its section of a unified diff.
+func diffSections(d string) map[string]string {
+	m := map[string]string{}
+	for i, sec := range strings.Split(d, "\ndiff --git ") {
+		if i > 0 {
+			sec = "diff --git " + sec
+		}
+		head, _, _ := strings.Cut(sec, "\n")
+		if _, p, ok := strings.Cut(head, " b/"); ok {
+			m[p] = sec
 		}
 	}
-	d, trunc, _ := git(root, maxDiffBytes, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base)
-	branch, _, _ := git(root, 256, "rev-parse", "--abbrev-ref", "HEAD")
-	writeJSON(w, 200, map[string]any{"root": filepath.Base(root), "branch": strings.TrimSpace(string(branch)), "files": files,
-		"diff": cleanScreen(dropSecretSections(string(d))), "truncated": trunc})
-	return map[string]any{"files": len(files)}
+	return m
+}
+
+func (s *server) changes(w http.ResponseWriter, r *http.Request, _ []byte, _ *device) map[string]any {
+	root, ok := s.repoRoot(w, r)
+	if !ok {
+		return nil
+	}
+	rs, err := collect(root)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "git_failed"})
+		return nil
+	}
+	seen := s.reviews.viewed(root)
+	for i, f := range rs.files {
+		rs.files[i].Viewed = f.fp != "" && seen[f.Path] == f.fp
+	}
+	writeJSON(w, 200, map[string]any{"root": filepath.Base(root), "branch": rs.branch, "files": rs.files,
+		"diff": cleanScreen(rs.diff), "truncated": rs.truncated})
+	return map[string]any{"files": len(rs.files)}
 }
 
 // dropSecretSections removes per-file diff sections whose path looks like a credential file.

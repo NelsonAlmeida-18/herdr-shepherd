@@ -534,6 +534,47 @@ func TestChangesAndFiles(t *testing.T) {
 	if code, _ := get("/v1/agents/w2:p1/changes"); code != 404 {
 		t.Fatal("non-agent pane", code)
 	}
+
+	post := func(p, b string) (int, string) { return e.do(t, "POST", p, opts{id: "w", key: e.write, body: b}) }
+	viewedOf := func(path string) bool {
+		_, b := get("/v1/agents/w1:p1/changes")
+		var out struct {
+			Files []changedFile `json:"files"`
+		}
+		json.Unmarshal([]byte(b), &out)
+		for _, f := range out.Files {
+			if f.Path == path {
+				return f.Viewed
+			}
+		}
+		t.Fatal("file missing", path)
+		return false
+	}
+	if viewedOf("a.txt") {
+		t.Fatal("viewed by default")
+	}
+	if code, b := post("/v1/agents/w1:p1/viewed", `{"paths":["a.txt","new.md"],"viewed":true}`); code != 200 {
+		t.Fatal(code, b)
+	}
+	if !viewedOf("a.txt") || !viewedOf("new.md") {
+		t.Fatal("tick not remembered")
+	}
+	write("a.txt", "three\n") // the agent edits it again: the tick must clear
+	if viewedOf("a.txt") || !viewedOf("new.md") {
+		t.Fatal("edit should clear only a.txt")
+	}
+	if code, _ := post("/v1/agents/w1:p1/viewed", `{"paths":[".env"],"viewed":true}`); code != 400 {
+		t.Fatal("secret/unchanged path accepted", code)
+	}
+	if code, _ := post("/v1/agents/w1:p1/viewed", `{"paths":[],"viewed":true}`); code != 400 {
+		t.Fatal("empty list accepted", code)
+	}
+	if code, _ := e.do(t, "POST", "/v1/agents/w1:p1/viewed", opts{id: "r", key: e.read, body: `{"paths":["new.md"],"viewed":false}`}); code != 403 {
+		t.Fatal("read scope must not tick", code)
+	}
+	if code, _ := post("/v1/agents/w1:p1/viewed", `{"paths":["new.md"],"viewed":false}`); code != 200 || viewedOf("new.md") {
+		t.Fatal("untick failed")
+	}
 	fakeCwd = t.TempDir()
 	if code, _ := get("/v1/agents/w1:p1/changes"); code != 404 {
 		t.Fatal("non-repo folder", code)

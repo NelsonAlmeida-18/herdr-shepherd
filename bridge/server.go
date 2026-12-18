@@ -59,6 +59,10 @@ type server struct {
 	auditPath   string
 	enrollMu    sync.Mutex
 	enrollRate  *bucket
+	reviews     reviewStore
+	gh          func(dir string, args ...string) ([]byte, error) // nil runs the real gh
+	mergeC      mergeCache
+	tt          turnTracker
 }
 
 const (
@@ -76,6 +80,10 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/agents/{target}/transcript", s.guard(scopeRead, s.transcript))
 	mux.HandleFunc("GET /v1/agents/{target}/changes", s.guard(scopeRead, s.changes))
 	mux.HandleFunc("GET /v1/agents/{target}/file", s.guard(scopeRead, s.file))
+	mux.HandleFunc("GET /v1/agents/{target}/turns", s.guard(scopeRead, s.listTurns))
+	mux.HandleFunc("GET /v1/agents/{target}/turns/{n}", s.guard(scopeRead, s.turnDiff))
+	mux.HandleFunc("GET /v1/agents/{target}/merge", s.guard(scopeRead, s.merge))
+	mux.HandleFunc("POST /v1/agents/{target}/viewed", s.guard(scopeWrite, s.markViewed))
 	mux.HandleFunc("GET /v1/terminals", s.guard(scopeRead, s.listTerminals))
 	mux.HandleFunc("GET /v1/terminals/{target}/screen", s.guard(scopeRead, s.terminalScreen))
 	mux.HandleFunc("GET /v1/events", s.guard(scopeRead, s.events))
