@@ -53,6 +53,11 @@ class BridgeClient(
     suspend fun bluetoothLid() = get<SettingsReply>("v1", "settings").bluetoothLid
     suspend fun setBluetoothLid(on: Boolean) =
         decode<SettingsReply>(write("POST", buildJsonObject { put("bluetooth_lid", on) }.toString().toByteArray(), "v1", "settings"), serializer()).bluetoothLid
+    suspend fun notes(pane: String) = get<NotesReply>("v1", "agents", pane, "notes").notes
+    suspend fun addNote(pane: String, text: String) = editNotes(pane, "text", text)
+    suspend fun deleteNote(pane: String, id: String) = editNotes(pane, "delete", id)
+    private suspend fun editNotes(pane: String, key: String, value: String) =
+        decode<NotesReply>(write("POST", buildJsonObject { put(key, value) }.toString().toByteArray(), "v1", "agents", pane, "notes"), serializer()).notes
     suspend fun dispatchTemplates() = get<DispatchTemplates>("v1", "dispatch", "templates")
 
     suspend fun setViewed(pane: String, paths: List<String>, viewed: Boolean) {

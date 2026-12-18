@@ -78,6 +78,12 @@ data class BluetoothLid(val available: Boolean = false, val enabled: Boolean = f
 data class SettingsReply(@SerialName("bluetooth_lid") val bluetoothLid: BluetoothLid = BluetoothLid())
 
 @Serializable
+data class SessionNote(val id: String, val time: String = "", val text: String, val from: String = "phone")
+
+@Serializable
+data class NotesReply(val notes: List<SessionNote> = emptyList())
+
+@Serializable
 data class UploadResult(val path: String, val bytes: Long = 0)
 
 /** Local wall-clock time of an RFC 3339 timestamp, or "" when it can't be read. */
