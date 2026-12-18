@@ -638,9 +638,29 @@ not json
 	if code != 200 || !strings.Contains(body, "Hi there") || !strings.Contains(body, "bash: echo hi") || strings.Contains(body, "current_datetime") || strings.Contains(body, "HUGE") {
 		t.Fatal(code, body)
 	}
-	fakeAgent = "codex"
+	fakeAgent, fakeSession = "codex", "019f708e-520b-7162-8ae9-7557ae29f72f"
 	if code, _ = get("/v1/agents/w1:p1/transcript"); code != 404 {
-		t.Fatal("unsupported agent", code)
+		t.Fatal("codex without a rollout file", code)
+	}
+	cx := filepath.Join(home, ".codex", "sessions", "2026", "07", "17")
+	os.MkdirAll(cx, 0o755)
+	rollout := `{"type":"session_meta","payload":{"id":"x","base_instructions":"SECRET SYSTEM PROMPT"}}
+{"type":"event_msg","timestamp":"t1","payload":{"type":"user_message","message":"copy the files"}}
+{"type":"response_item","payload":{"type":"reasoning","encrypted_content":"ENCRYPTED"}}
+{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"ls   -la\"}"}}
+{"type":"response_item","payload":{"type":"function_call_output","output":"HUGE OUTPUT"}}
+{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch PATCHBODY"}}
+{"type":"event_msg","payload":{"type":"agent_message","message":"Done. key sk-abcdefghijklmnopqrstuvwx"}}
+`
+	os.WriteFile(filepath.Join(cx, "rollout-2026-07-17T15-50-03-"+fakeSession+".jsonl"), []byte(rollout), 0o600)
+	code, body = get("/v1/agents/w1:p1/transcript")
+	if code != 200 || !strings.Contains(body, "copy the files") || !strings.Contains(body, "exec_command: ls -la") || !strings.Contains(body, "apply_patch") || !strings.Contains(body, "Done.") {
+		t.Fatal(code, body)
+	}
+	for _, bad := range []string{"SECRET SYSTEM PROMPT", "ENCRYPTED", "HUGE OUTPUT", "PATCHBODY", "sk-abc"} {
+		if strings.Contains(body, bad) {
+			t.Fatalf("codex: %q leaked: %s", bad, body)
+		}
 	}
 }
 
