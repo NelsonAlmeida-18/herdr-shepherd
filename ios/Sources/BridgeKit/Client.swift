@@ -130,6 +130,19 @@ public struct BridgeClient: Sendable {
         return try await send(request("POST", "/v1/settings", body: body, signer: writer), as: BluetoothLidReply.self).bluetoothLid
     }
 
+    public func notes(_ pane: String) async throws -> [SessionNote] {
+        try await send(request("GET", "/v1/agents/\(pane)/notes", signer: reader), as: NotesReply.self).notes
+    }
+
+    public func addNote(_ text: String, pane: String) async throws -> [SessionNote] { try await editNotes(["text": text], pane) }
+    public func deleteNote(_ id: String, pane: String) async throws -> [SessionNote] { try await editNotes(["delete": id], pane) }
+
+    private func editNotes(_ json: [String: String], _ pane: String) async throws -> [SessionNote] {
+        guard let writer else { throw BridgeError.forbidden }
+        let body = try JSONSerialization.data(withJSONObject: json)
+        return try await send(request("POST", "/v1/agents/\(pane)/notes", body: body, signer: writer), as: NotesReply.self).notes
+    }
+
     public func dispatchTemplates() async throws -> DispatchTemplates {
         try await send(request("GET", "/v1/dispatch/templates", signer: reader), as: DispatchTemplates.self)
     }

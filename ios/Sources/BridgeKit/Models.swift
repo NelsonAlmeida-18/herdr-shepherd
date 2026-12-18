@@ -267,6 +267,16 @@ public struct BluetoothLid: Decodable, Sendable, Equatable {
     public let enabled: Bool
 }
 
+public struct SessionNote: Decodable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let time: String
+    public let text: String
+    public let from: String
+    public var date: Date? { bridgeDate(time) }
+}
+
+struct NotesReply: Decodable { let notes: [SessionNote] }
+
 public struct AutoApproveStatus: Decodable, Sendable {
     public let available: Bool
     public let enabled: Bool
