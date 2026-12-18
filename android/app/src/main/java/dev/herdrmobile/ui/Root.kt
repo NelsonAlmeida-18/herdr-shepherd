@@ -61,6 +61,9 @@ fun HerdrApp(model: AppModel) {
     if (model.client == null) { SetupScreen(model); return }
     val nav = rememberNavController()
     val pane = navArgument("pane") { type = NavType.StringType }
+    androidx.compose.runtime.LaunchedEffect(model.openPane) {
+        model.openPane?.let { nav.navigate("agent/" + Uri.encode(it)); model.openPane = null }
+    }
     NavHost(nav, startDestination = "list") {
         composable("list") {
             AgentListScreen(model, onAgent = { nav.navigate("agent/" + Uri.encode(it)) }, onTerminal = { nav.navigate("terminal/" + Uri.encode(it)) }, onSettings = { nav.navigate("settings") })

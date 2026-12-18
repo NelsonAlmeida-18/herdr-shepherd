@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.AuthWindow
@@ -89,7 +90,8 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
     var draft by remember { mutableStateOf("") }
     var lines by remember { mutableIntStateOf(200) }
     var confirmStop by remember { mutableStateOf(false) }
-    val dictation = rememberDictation(onText = { draft = (draft.trim() + " " + it).trim() }, onError = { sendError = it })
+    var dictated by remember { mutableStateOf(false) }
+    val dictation = rememberDictation(onText = { draft = (draft.trim() + " " + it).trim(); dictated = true }, onError = { sendError = it })
 
     suspend fun load() {
         try { screen = client.screen(paneId, lines); updated = System.currentTimeMillis(); problem = null }
@@ -106,7 +108,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
         scope.launch {
             try {
                 keys?.let { client.sendKeys(it, paneId, rev) }
-                text?.let { client.prompt(it, paneId, rev); draft = "" }
+                text?.let { client.prompt(it, paneId, rev); draft = ""; dictated = false }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { sendError = e.friendly() }
             busy = false
             load(); model.refresh()
@@ -141,6 +143,12 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                             val ok = !busy && screen != null && !gone
                             if (p != null) OptionRows(p, ok) { send(listOf(it)) }
                             else AnswerRow(enabled = ok, onNo = { send(listOf("n")) }, onYes = { send(listOf("y")) })
+                        }
+                        // Dictation never sends by itself: one deliberate tap, after you have read what was heard.
+                        if (dictated && draft.isNotBlank() && !busy && screen != null && !gone) {
+                            androidx.compose.material3.FilledTonalButton(onClick = { send(text = draft) }, Modifier.fillMaxWidth()) {
+                                Text("Send: " + draft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone, dictation = dictation,
                             onSend = { send(text = draft) }, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })

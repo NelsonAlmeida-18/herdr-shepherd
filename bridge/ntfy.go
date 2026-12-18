@@ -5,10 +5,33 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"path"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// presentWithin is how recently you must have touched the Mac's keyboard or mouse for an alert to be skipped.
+const presentWithin = 60 * time.Second
+
+var hidIdle = regexp.MustCompile(`"HIDIdleTime" = (\d+)`)
+
+// macIdle returns how long the Mac has had no keyboard/mouse input; a huge value when unknown, so alerts are never lost.
+func macIdle() time.Duration {
+	if runtime.GOOS != "darwin" {
+		return 24 * time.Hour
+	}
+	out, err := exec.Command("ioreg", "-c", "IOHIDSystem", "-d", "4").Output()
+	if m := hidIdle.FindSubmatch(out); err == nil && m != nil {
+		if ns, err := strconv.ParseInt(string(m[1]), 10, 64); err == nil {
+			return time.Duration(ns)
+		}
+	}
+	return 24 * time.Hour
+}
 
 // validNtfyURL requires https (http only for loopback tests) and a long, unguessable topic:
 // on a public ntfy server the topic is the only secret.
@@ -30,7 +53,8 @@ type alerter struct {
 	topic    string
 	finished bool
 	list     func() ([]json.RawMessage, error)
-	post     func(title, msg, prio string)
+	post     func(title, msg, prio, click string)
+	idle     func() time.Duration // nil: never treat the user as present
 	seen     map[string]string
 	sent     []time.Time
 }
@@ -60,11 +84,12 @@ func (a *alerter) poll(now time.Time) {
 			continue
 		}
 		who := strings.TrimSpace(x.Agent + " in " + clipText(path.Base(x.Cwd), 40))
+		click := "herdrbridge://agent?p=" + url.QueryEscape(x.PaneID) // opens the agent; nothing is answered from the notification
 		switch {
 		case x.Status == "blocked":
-			a.send(now, "Agent needs you", who+" is waiting for your answer", "high")
+			a.send(now, "Agent needs you", who+" is waiting for your answer", "high", click)
 		case a.finished && prev == "working" && (x.Status == "idle" || x.Status == "done"):
-			a.send(now, "Agent finished", who+" finished", "default")
+			a.send(now, "Agent finished", who+" finished", "default", click)
 		}
 	}
 	a.seen = next
@@ -78,7 +103,10 @@ func clipText(s string, n int) string {
 }
 
 // send caps alerts at 10 per minute so a flapping agent can't spam the phone.
-func (a *alerter) send(now time.Time, title, msg, prio string) {
+func (a *alerter) send(now time.Time, title, msg, prio, click string) {
+	if a.idle != nil && a.idle() < presentWithin {
+		return // you are at the Mac and can see it
+	}
 	keep := a.sent[:0]
 	for _, t := range a.sent {
 		if now.Sub(t) < time.Minute {
@@ -90,12 +118,12 @@ func (a *alerter) send(now time.Time, title, msg, prio string) {
 		return
 	}
 	a.sent = append(a.sent, now)
-	a.post(title, msg, prio)
+	a.post(title, msg, prio, click)
 }
 
-func httpPost(topic string) func(title, msg, prio string) {
+func httpPost(topic string) func(title, msg, prio, click string) {
 	c := &http.Client{Timeout: 10 * time.Second}
-	return func(title, msg, prio string) {
+	return func(title, msg, prio, click string) {
 		req, err := http.NewRequest("POST", topic, strings.NewReader(msg))
 		if err != nil {
 			return
@@ -103,14 +131,18 @@ func httpPost(topic string) func(title, msg, prio string) {
 		req.Header.Set("Title", title)
 		req.Header.Set("Priority", prio)
 		req.Header.Set("Tags", "robot")
+		req.Header.Set("Click", click)
 		if resp, err := c.Do(req); err == nil {
 			resp.Body.Close()
 		}
 	}
 }
 
-func (s *server) watch(topic string, finished bool, every time.Duration) {
+func (s *server) watch(topic string, finished, always bool, every time.Duration) {
 	a := &alerter{topic: topic, finished: finished, list: s.agents, post: httpPost(topic)}
+	if !always {
+		a.idle = macIdle
+	}
 	for range time.Tick(every) {
 		a.poll(s.now())
 	}

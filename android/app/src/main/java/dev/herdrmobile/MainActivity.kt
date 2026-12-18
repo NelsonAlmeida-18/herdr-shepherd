@@ -35,7 +35,10 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handle(i: android.content.Intent?) {
-        if (i?.action == android.content.Intent.ACTION_VIEW) i.dataString?.let { model.incomingCode = it }
+        if (i?.action != android.content.Intent.ACTION_VIEW) return
+        val uri = i.data ?: return
+        // herdrbridge://agent?p=<pane> (from a push alert) only opens the agent; it never answers anything.
+        if (uri.host == "agent") model.openPane = uri.getQueryParameter("p") else model.incomingCode = i.dataString
     }
 
     override fun onStart() { super.onStart(); model.start() }

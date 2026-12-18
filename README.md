@@ -21,7 +21,7 @@ phone app ──HTTPS over Tailscale──▶ herdr-bridge (loopback) ──unix
 - See every agent and which ones need you, with the question they are asking.
 - Answer with the agent's **own options** ("Yes", "Yes, and don't ask again", "No") or type a message.
 - Read the live screen, the chat history, the git diff and the files an agent changed (images, markdown, HTML with JS off).
-- Dictate a message with the mic button. Recognition is on-device only (audio never leaves the phone) and the text waits in the box for you to check before you send it.
+- Dictate a message with the mic button. Recognition is on-device only (audio never leaves the phone) and after you stop speaking a one-tap **Send** button shows what was heard. Nothing is sent until you tap it.
 - View non-agent terminals read-only.
 - Get a push alert when an agent is blocked (optional, via [ntfy](https://ntfy.sh)).
 - See paired devices and recent activity, revoke a phone, or hit **panic** to cut every device off.
@@ -80,7 +80,7 @@ herdr-bridge panic                       # revoke all
 herdr-bridge uninstall                   # remove the launchd agent (devices and audit log are kept)
 ```
 
-For alerts, install the ntfy app on your phone and subscribe to the same topic. The topic acts as a password, so make it long and random. Alerts contain only the agent name and folder, never screen content.
+For alerts, install the ntfy app on your phone and subscribe to the same topic. The topic acts as a password, so make it long and random. Alerts contain only the agent name and folder, never screen content. Tapping one opens that agent in the app (nothing is answered from the notification itself). Alerts are skipped while you are using the Mac (keyboard or mouse input in the last minute, macOS only); add `--ntfy-always` to get them regardless.
 
 Logs and state live in `~/.config/herdr-bridge/`. A closed lid on battery still sleeps the Mac; `--keep-awake` only holds on AC power.
 

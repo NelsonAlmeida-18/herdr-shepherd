@@ -11,6 +11,12 @@ targets:
     type: application
     platform: iOS
     sources: [Sources]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.herdrmobile.app
+            CFBundleURLSchemes: [herdrbridge]
     dependencies:
       - package: HerdrMobile
         product: HerdrUI
