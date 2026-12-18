@@ -13,10 +13,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.herdrmobile.bridge.Risk
 import dev.herdrmobile.bridge.Status
 
 /** One interactive tint (indigo). Status hues stay off it so "tappable" and "state" never blur. */
@@ -60,6 +63,23 @@ val Status.color: Color
             Status.Done -> if (dark) Color(0xFF4ADE80) else Color(0xFF15803D)
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         }
+    }
+
+val Risk.color: Color
+    @Composable get() = when (level) {
+        "high" -> MaterialTheme.colorScheme.error
+        "medium" -> Status.Blocked.color
+        else -> Status.Done.color
+    }
+
+/** Risk is never color-only: it has an icon and a "<Level> risk" label. */
+val Risk.label get() = level.replaceFirstChar { it.uppercase() } + " risk"
+
+val Risk.icon: ImageVector
+    get() = when (level) {
+        "high" -> Icons.Filled.Error
+        "medium" -> Icons.Filled.Warning
+        else -> Icons.Filled.CheckCircle
     }
 
 /** Status is never color-only: each has its own icon and a text label. */
