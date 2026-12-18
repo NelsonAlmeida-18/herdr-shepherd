@@ -42,7 +42,17 @@ data class Screen(val paneId: String, val text: String, val truncated: Boolean =
 
 /** The agent's own numbered menu, detected by the bridge. `key` is the digit to send. */
 @Serializable
-data class Prompt(val question: String = "", val context: String = "", val options: List<PromptOption> = emptyList())
+data class Prompt(
+    val question: String = "",
+    val context: String = "",
+    val options: List<PromptOption> = emptyList(),
+    val kind: String? = null,
+    val command: String? = null,
+    val risk: Risk? = null,
+)
+
+@Serializable
+data class Risk(val level: String, val tags: List<String> = emptyList())
 
 @Serializable
 data class PromptOption(val key: String, val label: String)

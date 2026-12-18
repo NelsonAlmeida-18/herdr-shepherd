@@ -43,6 +43,32 @@ extension AgentStatus {
     }
 }
 
+extension Risk {
+    /// Like status, risk always carries a text label and symbol next to its hue.
+    var label: String {
+        switch level {
+        case "low": "Low risk"
+        case "high": "High risk"
+        default: "Medium risk"
+        }
+    }
+    var symbol: String {
+        switch level {
+        case "low": "checkmark.shield.fill"
+        case "high": "exclamationmark.octagon.fill"
+        default: "exclamationmark.triangle.fill"
+        }
+    }
+    var color: Color {
+        switch level {
+        case "low": .green
+        case "high": .red
+        default: .orange
+        }
+    }
+    var summary: String { ([label] + (tags ?? [])).joined(separator: " · ") }
+}
+
 /// Status glyph on a tinted tile. The text label always sits next to it, so color is reinforcement only.
 struct StatusGlyph: View {
     let status: AgentStatus

@@ -62,6 +62,16 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.herdrmobile.AppModel
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import dev.herdrmobile.bridge.Risk
+import dev.herdrmobile.bridge.isYes
+import dev.herdrmobile.bridge.matchSpokenOption
 import dev.herdrmobile.AuthWindow
 import dev.herdrmobile.bridge.BridgeException
 import dev.herdrmobile.bridge.Prompt
@@ -141,7 +151,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                         if (status == Status.Blocked) {
                             val p = screen?.prompt
                             val ok = !busy && screen != null && !gone
-                            if (p != null) OptionRows(p, ok) { send(listOf(it)) }
+                            if (p != null) PromptCard(p, ok, onError = { sendError = it }) { send(listOf(it)) }
                             else AnswerRow(enabled = ok, onNo = { send(listOf("n")) }, onYes = { send(listOf("y")) })
                         }
                         // Dictation never sends by itself: one deliberate tap, after you have read what was heard.
@@ -196,14 +206,80 @@ private fun StatusStrip(status: Status, updated: Long, gone: Boolean, problem: S
 
 /** The agent's own choices. Each button sends that option's digit, so "Yes, and don't ask again" is reachable. */
 @Composable
-private fun OptionRows(p: Prompt, enabled: Boolean, onPick: (String) -> Unit) {
+private fun PromptCard(p: Prompt, enabled: Boolean, onError: (String) -> Unit, onPick: (String) -> Unit) {
+    var heard by remember(p) { mutableStateOf<PromptOption?>(null) }
+    var missed by remember(p) { mutableStateOf(false) }
+    var confirm by remember(p) { mutableStateOf<PromptOption?>(null) }
+    val dictation = rememberDictation(onText = { t -> heard = matchSpokenOption(t, p.options); missed = heard == null }, onError = onError)
+    val high = p.risk?.level == "high"
+
+    fun pick(o: PromptOption) {
+        heard = null; missed = false
+        if (high && o.isYes) confirm = o else onPick(o.key)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (p.question.isNotBlank()) Text(p.question, style = MaterialTheme.typography.titleSmall, maxLines = 4)
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val title = if (p.kind == "plan") "Plan ready for review" else p.question
+                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 4)
+                p.risk?.let { RiskBadge(it) }
+            }
+            if (dictation != null) IconButton(onClick = { heard = null; missed = false; dictation.toggle() }, enabled = enabled) {
+                Icon(if (dictation.listening) Icons.Filled.Mic else Icons.Filled.MicNone, contentDescription = if (dictation.listening) "Stop listening" else "Answer by voice",
+                    tint = if (dictation.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
+        }
+        when {
+            p.kind == "command" && !p.command.isNullOrBlank() -> CodeBox(p.command)
+            p.kind == "plan" && p.context.isNotBlank() ->
+                Text(p.context.trim(), Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
+        }
+        heard?.let { o ->
+            androidx.compose.material3.FilledTonalButton(onClick = { pick(o) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Send: " + o.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (missed) Text("Didn't match an option", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         p.options.forEachIndexed { i, o ->
             val primary = i == 0
-            (if (primary) Button(onClick = { onPick(o.key) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { OptionLabel(o) }
-            else OutlinedButton(onClick = { onPick(o.key) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { OptionLabel(o) })
+            (if (primary) Button(onClick = { pick(o) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { OptionLabel(o) }
+            else OutlinedButton(onClick = { pick(o) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { OptionLabel(o) })
         }
+    }
+
+    confirm?.let { o ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Approve high-risk action?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    p.risk?.let { RiskBadge(it) }
+                    if (!p.command.isNullOrBlank()) CodeBox(p.command)
+                    Text("This will send \"${o.label}\" to the agent.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { confirm = null; onPick(o.key) }) { Text("Approve", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun CodeBox(text: String) {
+    Text(text.trim(), Modifier.fillMaxWidth().heightIn(max = 120.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .verticalScroll(rememberScrollState()).padding(10.dp), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+}
+
+@Composable
+private fun RiskBadge(risk: Risk) {
+    val text = (listOf(risk.label) + risk.tags).joinToString(" · ")
+    Row(
+        Modifier.clip(CircleShape).background(risk.color.copy(alpha = 0.14f)).padding(horizontal = 10.dp, vertical = 4.dp).clearAndSetSemantics { contentDescription = text },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(risk.icon, contentDescription = null, tint = risk.color, modifier = Modifier.size(16.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
     }
 }
 

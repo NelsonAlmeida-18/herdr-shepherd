@@ -11,6 +11,9 @@ type pending struct {
 	Question string   `json:"question"`
 	Context  string   `json:"context,omitempty"`
 	Options  []option `json:"options"`
+	Kind     string   `json:"kind"`              // command | edit | plan | question
+	Command  string   `json:"command,omitempty"` // the shell command, when Kind is command
+	Risk     *risk    `json:"risk"`
 }
 
 type option struct {
@@ -94,5 +97,6 @@ func detectPending(text string) *pending {
 		}
 		p.Context = clip(strings.Join(ctx, "\n"), 1500)
 	}
+	classify(p)
 	return p
 }

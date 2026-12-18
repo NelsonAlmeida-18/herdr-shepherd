@@ -135,3 +135,73 @@ import Testing
         _ = try await it.next()
     }
 }
+
+@Suite struct VoiceReplyTests {
+    private let opts = [
+        PromptOption(key: "1", label: "Yes"),
+        PromptOption(key: "2", label: "Yes, and don't ask again for this command"),
+        PromptOption(key: "3", label: "No, and tell the agent what to do differently"),
+    ]
+
+    @Test func affirmative() {
+        #expect(matchSpokenOption("Yes!", options: opts)?.key == "1")
+        #expect(matchSpokenOption("okay, go ahead", options: opts)?.key == "1")
+    }
+
+    @Test func negative() {
+        #expect(matchSpokenOption("No.", options: opts)?.key == "3")
+        #expect(matchSpokenOption("don’t", options: opts)?.key == "3")
+    }
+
+    @Test func numbers() {
+        #expect(matchSpokenOption("option two", options: opts)?.key == "2")
+        #expect(matchSpokenOption("number 3", options: opts)?.key == "3")
+        #expect(matchSpokenOption("first", options: opts)?.key == "1")
+        #expect(matchSpokenOption("option nine", options: opts) == nil)
+    }
+
+    @Test func persistentYesIsNeverSpokenYes() {
+        let only = [PromptOption(key: "1", label: "Yes, allow all edits during this session"), PromptOption(key: "2", label: "No")]
+        #expect(matchSpokenOption("yes", options: only) == nil)
+    }
+
+    @Test func ambiguousOrUnmatched() {
+        #expect(matchSpokenOption("yes no", options: opts) == nil)
+        #expect(matchSpokenOption("yes option two", options: opts) == nil)
+        #expect(matchSpokenOption("one or two", options: opts) == nil)
+        #expect(matchSpokenOption("", options: opts) == nil)
+        #expect(matchSpokenOption("banana", options: opts) == nil)
+    }
+
+    @Test func promptDecodesOldAndNewBridges() throws {
+        let old = #"{"question":"q","options":[{"key":"1","label":"Yes"}]}"#
+        let new = #"{"question":"q","options":[],"kind":"command","command":"rm -rf x","risk":{"level":"high","tags":["delete"]}}"#
+        #expect(try JSONDecoder().decode(Prompt.self, from: Data(old.utf8)).risk == nil)
+        let p = try JSONDecoder().decode(Prompt.self, from: Data(new.utf8))
+        #expect(p.kind == "command" && p.command == "rm -rf x" && p.risk == Risk(level: "high", tags: ["delete"]))
+    }
+}
+
+@Suite struct DiffLinesTests {
+    private let diff = "diff --git a/a.txt b/a.txt\nindex 1..2 100644\n--- a/a.txt\n+++ b/a.txt\n@@ -10,3 +20,4 @@ func f\n keep\n-old\n+new\n+more\n\\ No newline at end of file\n@@ -40 +50 @@\n-x\n+y"
+
+    @Test func numbersLinesFromHunkHeaders() throws {
+        let lines = try #require(parseDiff(diff).first).lines
+        let refs = diffLineRefs(lines).map { $0.map { "\($0.number)\($0.isNew ? "n" : "o")" } }
+        #expect(refs == [nil, nil, nil, nil, "20n", "11o", "21n", "22n", nil, nil, "40o", "50n"])
+    }
+
+    @Test func promptFormatAndSanitizing() {
+        let line = DiffLine(kind: .add, text: "+let x = 1\u{202E}")
+        let p = reviewCommentPrompt(path: "a/b.swift", ref: DiffLineRef(number: 7, isNew: true), line: line, comment: " why?\u{0}\nnot ok\u{7} ")
+        #expect(p == "Review comment on a/b.swift line 7 (new):\n> let x = 1\nwhy?\nnot ok")
+        #expect(reviewCommentPrompt(path: "p", ref: DiffLineRef(number: 1, isNew: false), line: line, comment: " \n") == nil)
+    }
+
+    @Test func promptClips() throws {
+        let long = DiffLine(kind: .del, text: "-" + String(repeating: "a", count: 500))
+        let p = try #require(reviewCommentPrompt(path: "p", ref: DiffLineRef(number: 1, isNew: false), line: long, comment: String(repeating: "b", count: 2000)))
+        #expect(p.hasPrefix("Review comment on p line 1 (old):\n> " + String(repeating: "a", count: 200) + "\n" + String(repeating: "b", count: 1000)))
+        #expect(p.count == "Review comment on p line 1 (old):\n> ".count + 200 + 1 + 1000)
+    }
+}

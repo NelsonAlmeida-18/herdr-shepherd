@@ -79,25 +79,33 @@ struct ChangesView: View {
 }
 
 struct FileDiffView: View {
+    private struct Target: Identifiable {
+        let id: Int
+        let ref: DiffLineRef
+        let line: DiffLine
+    }
+
     let agent: Agent
     let diff: FileDiff
 
+    @State private var commenting: Target?
+
     var body: some View {
+        let refs = diffLineRefs(diff.lines)
         ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(diff.lines.enumerated()), id: \.offset) { _, l in
-                    Text(l.text.isEmpty ? " " : l.text)
-                        .font(.system(.footnote, design: .monospaced))
-                        .foregroundStyle(l.kind == .meta ? .secondary : .primary)
-                        .padding(.horizontal, 10).padding(.vertical, 1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(tint(l.kind))
-                        .fixedSize(horizontal: true, vertical: false)
+                ForEach(Array(diff.lines.enumerated()), id: \.offset) { i, l in
+                    if let ref = refs[i] {
+                        Button { commenting = Target(id: i, ref: ref, line: l) } label: { row(l) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Comment on line \(ref.number)")
+                    } else { row(l) }
                 }
             }
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .sheet(item: $commenting) { t in LineCommentSheet(agent: agent, path: diff.path, ref: t.ref, line: t.line) }
         .background(Theme.card)
         .navigationTitle((diff.path as NSString).lastPathComponent)
         #if os(iOS)
@@ -110,6 +118,16 @@ struct FileDiffView: View {
         }
     }
 
+    private func row(_ l: DiffLine) -> some View {
+        Text(l.text.isEmpty ? " " : l.text)
+            .font(.system(.footnote, design: .monospaced))
+            .foregroundStyle(l.kind == .meta ? .secondary : .primary)
+            .padding(.horizontal, 10).padding(.vertical, 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(tint(l.kind))
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
     private func tint(_ k: DiffLine.Kind) -> Color {
         switch k {
         case .add: .green.opacity(0.18)
@@ -117,6 +135,62 @@ struct FileDiffView: View {
         case .hunk: .indigo.opacity(0.14)
         default: .clear
         }
+    }
+}
+
+/// Sends a note about one diff line to the agent as a prompt.
+struct LineCommentSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let agent: Agent
+    let path: String
+    let ref: DiffLineRef
+    let line: DiffLine
+
+    @State private var comment = ""
+    @State private var sending = false
+    @State private var problem: String?
+
+    private var text: String? { reviewCommentPrompt(path: path, ref: ref, line: line, comment: comment) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(line.text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                } header: { Text("\(path) · line \(ref.number) (\(ref.isNew ? "new" : "old"))").textCase(nil) }
+                Section("Comment") {
+                    TextField("What should the agent change?", text: $comment, axis: .vertical).lineLimit(3...8)
+                        .onChange(of: comment) { if comment.count > 1000 { comment = String(comment.prefix(1000)) } }
+                }
+                if model.client?.canWrite != true {
+                    Label("Read-only. Pair the write key in Settings to message agents.", systemImage: "lock").font(.footnote).foregroundStyle(.secondary)
+                }
+                if let problem { Label(problem, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
+                Button { Task { await send() } } label: {
+                    if sending { ProgressView().frame(maxWidth: .infinity) } else { Label("Send to agent", systemImage: "paperplane.fill").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(sending || text == nil || model.client?.canWrite != true)
+            }
+            .navigationTitle("Comment")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func send() async {
+        guard let client = model.client, let text else { return }
+        sending = true; problem = nil
+        defer { sending = false }
+        do {
+            let rev = try await client.screen(agent.paneId).revision
+            try await client.prompt(text, pane: agent.paneId, revision: rev)
+            dismiss()
+        } catch { problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
     }
 }
 
