@@ -74,6 +74,10 @@ func (f *fakeHerdr) serve(c net.Conn) {
 	case "agent.list":
 		reply(`{"type":"agent_list","agents":[{"pane_id":"w1:p1","cwd":` + strconv.Quote(fakeCwd) + `,"agent":` + strconv.Quote(fakeAgent) + `,"agent_session":{"kind":"id","value":` + strconv.Quote(fakeSession) + `},"agent_status":"blocked","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"t1","focused":true,"revision":1},{"pane_id":"w1:p2","agent":null,"agent_status":"unknown","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"t2","focused":false,"revision":1}]}`)
 	case "agent.read":
+		if fakeReadText != "" {
+			reply(`{"type":"pane_read","read":{"pane_id":"w1:p1","text":` + string(mustJSON(fakeReadText)) + `,"revision":` + strconv.Itoa(fakeRev) + `}}`)
+			return
+		}
 		reply(`{"type":"pane_read","read":{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","source":"recent","format":"text","text":"\u001b[31mhello\u001b[0m \u001b]0;evil\u0007 key sk-abcdefghijklmnopqrstuvwx\r\nAllow? (y/n)","revision":7,"truncated":false}}`)
 	case "pane.list":
 		reply(`{"type":"pane_list","panes":[{"pane_id":"w1:p1","agent":"claude","cwd":"/a","terminal_title_stripped":"agent"},{"pane_id":"w2:p1","cwd":"/home/u","terminal_title_stripped":"zsh \u001b[31m"}]}`)
@@ -183,9 +187,11 @@ func (e *env) do(t *testing.T, method, path string, o opts) (int, string) {
 }
 
 var (
-	fakeCwd     = "/nonexistent"
-	fakeAgent   = "claude"
-	fakeSession = "26e38f6d-6647-4f46-8a6d-fd3c17a795e8"
+	fakeReadText string
+	fakeRev      = 7
+	fakeCwd      = "/nonexistent"
+	fakeAgent    = "claude"
+	fakeSession  = "26e38f6d-6647-4f46-8a6d-fd3c17a795e8"
 )
 
 func TestReadAndSanitize(t *testing.T) {
@@ -725,3 +731,5 @@ func TestAuditTail(t *testing.T) {
 		t.Fatalf("tail/limit/allowlist: %s", b)
 	}
 }
+
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
