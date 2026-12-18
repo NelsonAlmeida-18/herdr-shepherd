@@ -252,6 +252,11 @@ import Testing
         #expect(r.bluetoothLid == BluetoothLid(available: true, enabled: false))
     }
 
+    @Test func notesDecode() throws {
+        let r: NotesReply = try decode(#"{"notes":[{"id":"ab12","time":"2026-12-18T17:30:00Z","text":"flaky test","from":"pc"}]}"#)
+        #expect(r.notes.first?.from == "pc" && r.notes.first?.date != nil)
+    }
+
     @Test func imageDownscaleMath() {
         #expect(fittedSize(CGSize(width: 4000, height: 3000)) == CGSize(width: 1600, height: 1200))
         #expect(fittedSize(CGSize(width: 900, height: 2400)) == CGSize(width: 600, height: 1600))

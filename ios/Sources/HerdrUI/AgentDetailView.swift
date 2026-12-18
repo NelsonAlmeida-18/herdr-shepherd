@@ -41,6 +41,7 @@ struct AgentDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 NavigationLink { ChatView(agent: agent) } label: { Label("Chat history", systemImage: "bubble.left.and.text.bubble.right") }
+                NavigationLink { NotesView(agent: agent) } label: { Label("Notes", systemImage: "note.text") }
                 NavigationLink { ChangesView(agent: agent) } label: { Label("Changes", systemImage: "plus.forwardslash.minus") }
             }
         }
