@@ -74,10 +74,11 @@ fun HerdrApp(model: AppModel) {
         }
         composable("agent/{pane}", listOf(pane)) { e ->
             val id = e.arguments!!.getString("pane")!!
-            AgentDetailScreen(model, id, onBack = { nav.popBackStack() }, onChat = { nav.navigate("chat/" + Uri.encode(id)) }, onChanges = { nav.navigate("changes/" + Uri.encode(id)) })
+            AgentDetailScreen(model, id, onBack = { nav.popBackStack() }, onChat = { nav.navigate("chat/" + Uri.encode(id)) }, onNotes = { nav.navigate("notes/" + Uri.encode(id)) }, onChanges = { nav.navigate("changes/" + Uri.encode(id)) })
         }
         composable("terminal/{pane}", listOf(pane)) { e -> TerminalScreen(model, e.arguments!!.getString("pane")!!) { nav.popBackStack() } }
         composable("chat/{pane}", listOf(pane)) { e -> ChatScreen(model, e.arguments!!.getString("pane")!!) { nav.popBackStack() } }
+        composable("notes/{pane}", listOf(pane)) { e -> NotesScreen(model, e.arguments!!.getString("pane")!!) { nav.popBackStack() } }
         composable("changes/{pane}", listOf(pane)) { e ->
             val id = e.arguments!!.getString("pane")!!
             ChangesScreen(model, id, onBack = { nav.popBackStack() }, onFile = { nav.navigate("file/" + Uri.encode(id) + "?path=" + Uri.encode(it)) })

@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
@@ -91,7 +92,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onChat: () -> Unit, onChanges: () -> Unit) {
+fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onChat: () -> Unit, onNotes: () -> Unit, onChanges: () -> Unit) {
     val client = model.client ?: return
     val scope = rememberCoroutineScope()
     val agent = model.agents.firstOrNull { it.paneId == paneId }
@@ -154,6 +155,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
                     IconButton(onClick = onChat) { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chat history") }
+                    IconButton(onClick = onNotes) { Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = "Notes") }
                     IconButton(onClick = onChanges) { Icon(Icons.Filled.Difference, contentDescription = "Changes") }
                 },
             )

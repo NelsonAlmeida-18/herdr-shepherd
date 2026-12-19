@@ -9,6 +9,7 @@ import dev.herdrmobile.bridge.BridgeJson
 import dev.herdrmobile.bridge.SettingsReply
 import dev.herdrmobile.bridge.DispatchTemplates
 import dev.herdrmobile.bridge.MergeStatus
+import dev.herdrmobile.bridge.NotesReply
 import dev.herdrmobile.bridge.Readiness
 import dev.herdrmobile.bridge.SoftwareSigner
 import dev.herdrmobile.bridge.TurnList
@@ -110,5 +111,10 @@ class FeaturesTest {
     @Test fun bluetoothSettingsDecode() {
         val r = BridgeJson.decodeFromString<SettingsReply>("""{"bluetooth_lid":{"available":true,"enabled":false}}""")
         assertEquals(BluetoothLid(true, false), r.bluetoothLid)
+    }
+
+    @Test fun notesDecode() {
+        val r = BridgeJson.decodeFromString<NotesReply>("""{"notes":[{"id":"ab12","time":"2026-12-18T17:30:00Z","text":"flaky test","from":"pc"}]}""")
+        assertEquals("pc", r.notes.single().from)
     }
 }
