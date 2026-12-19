@@ -105,6 +105,10 @@ The phone picks a template name and writes a prompt; the repo, agent and argumen
 
 Each agent has a **Notes** page on the phone for things you want to remember (a failing test, what to check later). They live on the Mac in `~/.config/herdr-bridge/notes.json`; add or list them there with `herdr-bridge notes add --pane w2:p1 "text"`, `herdr-bridge notes [--pane w2:p1]`, `herdr-bridge notes rm --pane w2:p1 ID`. Notes are only stored; nothing reads them to the agent.
 
+### Low-battery safeguard
+
+On battery power at `--low-battery` percent (default 15, `0` disables) the bridge pushes a notice to your phones (needs `--ntfy`), lets agents that are **working** finish their current prompt, then runs `pmset sleepnow`. It never sleeps the Mac while you are using it (keyboard/mouse in the last minute), and sleeps regardless at 5% so a long run can't drain it dead. It fires once per discharge and re-arms when you plug in or reach 20%. Unverified live: whether `pmset sleepnow` overrides `SleepDisabled 1` / `--keep-awake` on your Mac.
+
 ### Bluetooth earbuds and the lid
 
 Closing the lid doesn't stop earbuds from staying connected to a Mac that is kept awake. `brew install blueutil`, and the app gets a setting **Disconnect Bluetooth when the lid closes** (off by default; the Mac config allows it, `--bluetooth-lid=false` removes it). When on, the bridge disconnects connected **audio** devices (headsets, headphones, speakers; never keyboards or mice) when it sees the lid closed, and re-checks every 10 s while closed because earbuds auto-reconnect. They are not re-connected for you when the lid opens; they reconnect as usual. Unverified: macOS may ask Bluetooth permission for the launchd-run bridge the first time.
