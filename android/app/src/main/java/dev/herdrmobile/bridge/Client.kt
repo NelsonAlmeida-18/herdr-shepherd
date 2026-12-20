@@ -50,6 +50,7 @@ class BridgeClient(
     suspend fun turns(pane: String) = get<TurnList>("v1", "agents", pane, "turns").turns
     suspend fun turn(pane: String, n: Int) = get<TurnDiff>("v1", "agents", pane, "turns", n.toString())
     suspend fun autoApprove(pane: String) = get<AutoApproveStatus>("v1", "agents", pane, "autoapprove")
+    suspend fun battery() = get<SettingsReply>("v1", "settings").battery
     suspend fun bluetoothLid() = get<SettingsReply>("v1", "settings").bluetoothLid
     suspend fun setBluetoothLid(on: Boolean) =
         decode<SettingsReply>(write("POST", buildJsonObject { put("bluetooth_lid", on) }.toString().toByteArray(), "v1", "settings"), serializer()).bluetoothLid

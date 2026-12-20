@@ -147,6 +147,7 @@ fun AgentListScreen(model: AppModel, onAgent: (String) -> Unit, onTerminal: (Str
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; model.refresh(); refreshing = false } }, Modifier.padding(pad).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (model.link as? Link.Offline)?.let { item { Banner(it.reason) } }
+                model.battery?.warning?.let { item { Banner(it) } }
                 for ((title, status, list) in groups) {
                     item(key = "h-$title") { SectionHeader(title, list.size, status) }
                     items(list, key = { it.paneId }) { a -> AgentRow(a, model.questions[a.paneId]) { onAgent(a.paneId) } }
