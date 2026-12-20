@@ -1,6 +1,6 @@
 import Foundation
 
-struct BluetoothLidReply: Decodable { let bluetoothLid: BluetoothLid }
+struct BluetoothLidReply: Decodable { let bluetoothLid: BluetoothLid; let battery: BatteryStatus? }
 
 public struct BridgeClient: Sendable {
     public let base: URL
@@ -122,6 +122,11 @@ public struct BridgeClient: Sendable {
 
     public func bluetoothLid() async throws -> BluetoothLid {
         try await send(request("GET", "/v1/settings", signer: reader), as: BluetoothLidReply.self).bluetoothLid
+    }
+
+    /// nil when the bridge is older than the battery guard or the Mac has no battery.
+    public func battery() async throws -> BatteryStatus? {
+        try await send(request("GET", "/v1/settings", signer: reader), as: BluetoothLidReply.self).battery
     }
 
     public func setBluetoothLid(_ on: Bool) async throws -> BluetoothLid {

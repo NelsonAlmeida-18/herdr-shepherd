@@ -257,6 +257,13 @@ import Testing
         #expect(r.notes.first?.from == "pc" && r.notes.first?.date != nil)
     }
 
+    @Test func batteryWarning() throws {
+        let r: BluetoothLidReply = try decode(#"{"bluetooth_lid":{"available":false,"enabled":false},"battery":{"available":true,"percent":24,"on_battery":true,"threshold":25,"state":"waiting"}}"#)
+        #expect(r.battery?.warning?.contains("24%") == true)
+        let ok: BluetoothLidReply = try decode(#"{"bluetooth_lid":{"available":false,"enabled":false},"battery":{"available":true,"percent":90,"on_battery":false,"threshold":25,"state":"ok"}}"#)
+        #expect(ok.battery?.warning == nil)
+    }
+
     @Test func imageDownscaleMath() {
         #expect(fittedSize(CGSize(width: 4000, height: 3000)) == CGSize(width: 1600, height: 1200))
         #expect(fittedSize(CGSize(width: 900, height: 2400)) == CGSize(width: 600, height: 1600))
