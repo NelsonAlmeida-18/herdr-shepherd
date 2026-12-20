@@ -17,6 +17,7 @@ import dev.herdrmobile.bridge.Status
 import dev.herdrmobile.bridge.Terminal
 import dev.herdrmobile.bridge.tail
 import kotlinx.coroutines.CancellationException
+import dev.herdrmobile.bridge.BatteryStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,6 +39,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var client by mutableStateOf<BridgeClient?>(null); private set
     var agents by mutableStateOf<List<Agent>>(emptyList()); private set
+    var battery by mutableStateOf<BatteryStatus?>(null); private set
+    private var batteryAt = 0L
     var terminals by mutableStateOf<List<Terminal>>(emptyList()); private set
     var link by mutableStateOf<Link>(Link.Idle); private set
     var loaded by mutableStateOf(false); private set
@@ -122,6 +125,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (link is Link.Offline) link = Link.Live
         } catch (e: CancellationException) { throw e } catch (e: Exception) { link = Link.Offline(e.friendly()); return }
         terminals = runCatching { c.terminals() }.getOrDefault(emptyList())
+        if (System.currentTimeMillis() - batteryAt > 20_000) {
+            batteryAt = System.currentTimeMillis()
+            battery = runCatching { c.battery() }.getOrNull()
+        }
         val blocked = agents.filter { it.status == Status.Blocked }.take(5)
         questions.keys.retainAll(blocked.map { it.paneId }.toSet())
         for (a in blocked) {

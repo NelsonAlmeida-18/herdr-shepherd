@@ -74,8 +74,24 @@ data class AutoApproveStatus(val available: Boolean = false, val enabled: Boolea
 @Serializable
 data class BluetoothLid(val available: Boolean = false, val enabled: Boolean = false)
 
+/** The Mac's battery guard; [state] is ok | low | waiting | asleep. */
 @Serializable
-data class SettingsReply(@SerialName("bluetooth_lid") val bluetoothLid: BluetoothLid = BluetoothLid())
+data class BatteryStatus(
+    val available: Boolean = false, val percent: Int = 0,
+    @SerialName("on_battery") val onBattery: Boolean = false, val threshold: Int = 0, val state: String = "ok",
+) {
+    val warning get() = when {
+        !available || !onBattery || state == "ok" -> null
+        state == "low" -> "Mac battery $percent%. It will sleep at $threshold% once agents are idle."
+        else -> "Mac battery $percent%. Sleeping as soon as agents finish."
+    }
+}
+
+@Serializable
+data class SettingsReply(
+    @SerialName("bluetooth_lid") val bluetoothLid: BluetoothLid = BluetoothLid(),
+    val battery: BatteryStatus? = null,
+)
 
 @Serializable
 data class SessionNote(val id: String, val time: String = "", val text: String, val from: String = "phone")

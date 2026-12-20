@@ -113,6 +113,12 @@ class FeaturesTest {
         assertEquals(BluetoothLid(true, false), r.bluetoothLid)
     }
 
+    @Test fun batteryWarning() {
+        val r = BridgeJson.decodeFromString<SettingsReply>("""{"bluetooth_lid":{"available":false,"enabled":false},"battery":{"available":true,"percent":24,"on_battery":true,"threshold":25,"state":"waiting"}}""")
+        assertTrue(r.battery!!.warning!!.contains("24%"))
+        assertNull(r.battery!!.copy(onBattery = false).warning)
+    }
+
     @Test fun notesDecode() {
         val r = BridgeJson.decodeFromString<NotesReply>("""{"notes":[{"id":"ab12","time":"2026-12-18T17:30:00Z","text":"flaky test","from":"pc"}]}""")
         assertEquals("pc", r.notes.single().from)
