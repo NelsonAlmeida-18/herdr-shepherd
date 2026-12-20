@@ -21,58 +21,70 @@ func TestParseBatt(t *testing.T) {
 func TestLowBat(t *testing.T) {
 	pct, bat, busy, present, sleepErr := 50, true, true, false, error(nil)
 	var notes []string
-	slept := 0
+	slept, dimmed, restored := 0, 0, 0
 	b := &lowBat{
-		threshold: 15,
+		threshold: 25,
 		read:      func() (int, bool, bool) { return pct, bat, true },
 		busy:      func() bool { return busy },
 		present:   func() bool { return present },
 		notify:    func(title, _ string) { notes = append(notes, title) },
-		sleep:     func() error { slept++; return sleepErr },
+		dim:       func() { dimmed++ },
+		restore:   func() { restored++ },
 	}
+	b.sleep = func() error { slept++; b.disabled = true; return sleepErr }
 	step := func(p int) { pct = p; b.step() }
 
-	step(30)
-	if len(notes) != 0 {
-		t.Fatal("alerted above threshold")
+	step(40)
+	if len(notes) != 0 || b.status()["state"] != "ok" {
+		t.Fatal("alerted above the early band")
 	}
-	step(15)
-	if len(notes) != 1 || slept != 0 {
+	step(35)
+	if len(notes) != 1 || dimmed != 1 || slept != 0 || b.status()["state"] != "low" {
+		t.Fatal("expected early warning and display off", notes, dimmed)
+	}
+	step(30)
+	if len(notes) != 1 {
+		t.Fatal("early warning repeated")
+	}
+	step(25)
+	if len(notes) != 2 || slept != 0 || b.status()["state"] != "waiting" {
 		t.Fatal("expected one warning and no sleep while an agent is working", notes, slept)
 	}
-	step(14)
-	if len(notes) != 1 || slept != 0 {
+	step(24)
+	if len(notes) != 2 || slept != 0 {
 		t.Fatal("warned twice or slept while busy")
 	}
 	busy, present = false, true
-	step(13)
+	step(23)
 	if slept != 0 {
 		t.Fatal("slept on a Mac in use")
 	}
 	present = false
-	step(12)
-	if slept != 1 || len(notes) != 2 || b.state != 2 {
+	step(22)
+	if slept != 1 || len(notes) != 3 || b.status()["state"] != "asleep" {
 		t.Fatal("expected sleep once agents finished", slept, notes)
 	}
-	step(11)
+	step(21)
 	if slept != 1 {
 		t.Fatal("slept again after wake")
 	}
 	bat = false // plugged in
-	step(11)
-	bat = true
-	busy = true
-	step(14)
-	if len(notes) != 3 {
+	step(21)
+	if restored != 1 || b.disabled {
+		t.Fatal("SleepDisabled not restored on re-arm")
+	}
+	bat, busy = true, true
+	step(25) // straight into the low band: warns and waits
+	if len(notes) != 4 {
 		t.Fatal("not re-armed after charging", notes)
 	}
 	step(batFloor) // floor sleeps even though an agent is still working
 	if slept != 2 {
 		t.Fatal("floor did not force sleep")
 	}
-	b.state, sleepErr = 1, errors.New("denied")
+	b.state, sleepErr = batWaiting, errors.New("denied")
 	step(4)
-	if b.state != 1 {
+	if b.state != batWaiting {
 		t.Fatal("failed sleep must retry")
 	}
 }
