@@ -69,6 +69,7 @@ type server struct {
 	auto          autoApprover
 	allowDispatch bool
 	bt            *btLid
+	lb            *lowBat
 	btAvailable   bool
 	settingsPath  string
 	templatesFile string

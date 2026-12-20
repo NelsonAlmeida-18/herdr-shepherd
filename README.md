@@ -107,7 +107,9 @@ Each agent has a **Notes** page on the phone for things you want to remember (a 
 
 ### Low-battery safeguard
 
-On battery power at `--low-battery` percent (default 15, `0` disables) the bridge pushes a notice to your phones (needs `--ntfy`), lets agents that are **working** finish their current prompt, then runs `pmset sleepnow`. It never sleeps the Mac while you are using it (keyboard/mouse in the last minute), and sleeps regardless at 5% so a long run can't drain it dead. It fires once per discharge and re-arms when you plug in or reach 20%. Unverified live: whether `pmset sleepnow` overrides `SleepDisabled 1` / `--keep-awake` on your Mac.
+A Mac kept awake with the lid closed runs its battery flat, because macOS has no reason to sleep. On battery, at `--low-battery`+10 percent (default 25, so 35) the bridge warns your phones (push needs `--ntfy`; the apps show the state from `GET /v1/settings`) and turns the display off. At the threshold it warns again, lets agents that are **working** finish their current prompt, then sleeps the Mac. It never sleeps the Mac while you are using it (keyboard/mouse in the last minute), and sleeps regardless at 5%. It fires once per discharge and re-arms when you plug in or pass threshold+15. `0` disables it.
+
+`pmset sleepnow` is refused while `SleepDisabled` is 1 (Vorssaint-style keep-awake, `pmset disablesleep 1`). Run once: `sudo herdr-bridge install-guard`. It writes `/etc/sudoers.d/herdr-bridge`, validated with `visudo -cf`, letting your user run exactly `pmset sleepnow` and `pmset disablesleep 0|1` as root, nothing else. The bridge turns SleepDisabled off to sleep and back on when you charge or plug in. `--remove` undoes it; `herdr-bridge doctor` shows whether it is installed. Once it has slept the Mac, nothing can wake it remotely: open the lid or plug in.
 
 ### Bluetooth earbuds and the lid
 
