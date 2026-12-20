@@ -23,6 +23,8 @@ public final class AppModel {
     public private(set) var link: Link = .idle
     public private(set) var loaded = false
     public private(set) var hardwareBacked = true
+    public private(set) var battery: BatteryStatus?
+    @ObservationIgnored private var batteryAt = Date.distantPast
     /// Agent to open, handed in by a `herdrbridge://agent` link from a push alert.
     public var openPane: String?
     /// What each blocked agent is asking (last screen lines), so the list can show it without opening the agent.
@@ -85,6 +87,10 @@ public final class AppModel {
             return
         }
         terminals = (try? await client.terminals()) ?? []
+        if Date().timeIntervalSince(batteryAt) > 20 {
+            batteryAt = Date()
+            battery = try? await client.battery()
+        }
         await refreshQuestions(client)
     }
 

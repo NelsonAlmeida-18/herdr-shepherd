@@ -267,6 +267,20 @@ public struct BluetoothLid: Decodable, Sendable, Equatable {
     public let enabled: Bool
 }
 
+/// The Mac's battery guard: `state` is ok | low | waiting | asleep.
+public struct BatteryStatus: Decodable, Sendable, Equatable {
+    public let available: Bool
+    public let percent: Int?
+    public let onBattery: Bool?
+    public let threshold: Int?
+    public let state: String?
+    public var warning: String? {
+        guard available, onBattery == true, let p = percent, let t = threshold, state != "ok" else { return nil }
+        return state == "low" ? "Mac battery \(p)%. It will sleep at \(t)% once agents are idle."
+                              : "Mac battery \(p)%. Sleeping as soon as agents finish."
+    }
+}
+
 public struct SessionNote: Decodable, Sendable, Identifiable, Equatable {
     public let id: String
     public let time: String

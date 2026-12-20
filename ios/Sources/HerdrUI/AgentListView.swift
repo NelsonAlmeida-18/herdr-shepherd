@@ -17,6 +17,9 @@ public struct AgentListView: View {
             if case .offline(let msg) = model.link {
                 Section { Label(msg, systemImage: "wifi.exclamationmark").foregroundStyle(.red) }
             }
+            if let w = model.battery?.warning {
+                Section { Label(w, systemImage: "battery.25percent").foregroundStyle(.orange) }
+            }
             section("Needs you", .blocked, group([.blocked]))
             section("Working", .working, group([.working]))
             section("Idle", .idle, group([.done, .idle, .unknown]))
