@@ -160,7 +160,11 @@ func (s *server) btStatus() map[string]any {
 }
 
 func (s *server) getSettings(w http.ResponseWriter, r *http.Request, _ []byte, _ *device) map[string]any {
-	writeJSON(w, 200, map[string]any{"bluetooth_lid": s.btStatus()})
+	out := map[string]any{"bluetooth_lid": s.btStatus()}
+	if s.lb != nil {
+		out["battery"] = s.lb.status()
+	}
+	writeJSON(w, 200, out)
 	return nil
 }
 
