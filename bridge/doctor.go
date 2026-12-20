@@ -115,7 +115,7 @@ func doctor(listen, devices, sock string) []finding {
 		add("ok", "bluetooth", "blueutil found; the phone can turn on disconnecting audio devices when the lid closes")
 	}
 	if _, _, ok := parseBatt(run("pmset", "-g", "batt")); ok {
-		if exec.Command("sudo", "-n", "-l", "/usr/bin/pmset", "disablesleep", "0").Run() == nil {
+		if _, err := os.Stat(sudoersPath); err == nil {
 			add("ok", "low-battery", "sleep guard installed: the Mac can be put to sleep at low battery even with sleep disabled")
 		} else {
 			add("warn", "low-battery", "cannot override disabled sleep; run `sudo herdr-bridge install-guard` or the Mac may run its battery flat")
