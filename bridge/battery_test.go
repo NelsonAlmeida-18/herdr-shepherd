@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestParseBatt(t *testing.T) {
@@ -86,5 +87,119 @@ func TestLowBat(t *testing.T) {
 	step(4)
 	if b.state != batWaiting {
 		t.Fatal("failed sleep must retry")
+	}
+}
+
+func TestLowBatTimeAware(t *testing.T) {
+	clock := time.Unix(1_000_000, 0)
+	pct, bat, busy, present := 80, true, false, false
+	var notes []string
+	slept, held := 0, 0
+	var phone time.Time
+	b := &lowBat{threshold: 25, idleAfter: 15 * time.Minute, every: time.Hour,
+		read:    func() (int, bool, bool) { return pct, bat, true },
+		busy:    func() bool { return busy },
+		present: func() bool { return present },
+		phone:   func() time.Time { return phone },
+		notify:  func(title, _ string) { notes = append(notes, title) },
+		dim:     func() {}, restore: func() {}, hold: func() { held++ },
+		now: func() time.Time { return clock }}
+	b.sleep = func() error { slept++; return nil }
+	step := func(d time.Duration, p int) { clock = clock.Add(d); pct = p; b.step() }
+
+	step(0, 80)
+	step(5*time.Minute, 80)
+	if slept != 0 {
+		t.Fatal("idle sleep before the idle time")
+	}
+	phone = clock
+	step(14*time.Minute, 79)
+	if slept != 0 {
+		t.Fatal("a phone request must hold the Mac awake")
+	}
+	step(2*time.Minute, 79)
+	if slept != 1 || b.status()["state"] != "asleep" {
+		t.Fatal("idle on battery with no phone must sleep", slept)
+	}
+	step(5*time.Hour, 70) // long gap: the Mac slept and was woken
+	if held != 1 || b.status()["state"] != "ok" {
+		t.Fatal("a wake must hold the Mac up and re-arm", held)
+	}
+	step(5*time.Minute, 70)
+	if slept != 1 {
+		t.Fatal("slept again inside the wake window")
+	}
+
+	// a fast drain (60 %/h) moves the bands up: waiting starts at 45 %, not 25 %
+	b.samples, b.state, slept, notes = nil, batOK, 0, nil
+	b.wokeAt, phone = clock, clock
+	busy = true
+	step(0, 70)
+	for i := 1; i <= 5; i++ {
+		step(5*time.Minute, 70-5*i) // 60 %/h
+	}
+	if b.rate < 50 || b.state < batWaiting {
+		t.Fatal("expected the rate to widen the bands", b.rate, b.state, notes)
+	}
+	if e, _ := b.status()["eta_min"].(int); e <= 0 || e > 60 {
+		t.Fatal("expected an ETA", b.status())
+	}
+}
+
+func TestLowBatACDrainAndNotices(t *testing.T) {
+	clock := time.Unix(1_000_000, 0)
+	pct, bat := 60, false
+	var notes []string
+	b := &lowBat{threshold: 25, every: time.Hour,
+		read:    func() (int, bool, bool) { return pct, bat, true },
+		busy:    func() bool { return false },
+		present: func() bool { return false },
+		notify:  func(title, _ string) { notes = append(notes, title) },
+		dim:     func() {}, restore: func() {}, hold: func() {}, sleep: func() error { return nil },
+		now: func() time.Time { return clock }}
+	step := func(d time.Duration, p int) { clock = clock.Add(d); pct = p; b.step() }
+	step(0, 60)
+	step(11*time.Minute, 60)
+	if len(notes) != 0 {
+		t.Fatal("steady AC must be quiet", notes)
+	}
+	step(time.Minute, 57)
+	step(11*time.Minute, 54)
+	step(time.Minute, 53)
+	if len(notes) != 1 || notes[0] != "Mac plugged in but draining" {
+		t.Fatal("expected one AC-drain warning", notes)
+	}
+	bat = true
+	step(30*time.Second, 53)
+	if len(notes) != 1 {
+		t.Fatal("one poll is not a plug change")
+	}
+	step(30*time.Second, 53)
+	if len(notes) != 2 || notes[1] != "Mac unplugged" {
+		t.Fatal("expected unplugged notice", notes)
+	}
+}
+
+func TestLowBatSleepFailureDoesNotSpam(t *testing.T) {
+	clock := time.Unix(1_000_000, 0)
+	var notes []string
+	tries := 0
+	b := &lowBat{threshold: 25, every: 30 * time.Second,
+		read:    func() (int, bool, bool) { return 4, true, true },
+		busy:    func() bool { return false },
+		present: func() bool { return false },
+		notify:  func(title, _ string) { notes = append(notes, title) },
+		dim:     func() {}, restore: func() {}, hold: func() {},
+		sleep: func() error { tries++; return errors.New("denied") },
+		now:   func() time.Time { return clock }}
+	for i := 0; i < 8; i++ {
+		clock = clock.Add(30 * time.Second)
+		b.step()
+	}
+	if tries != 1 {
+		t.Fatal("must back off between sleep attempts", tries)
+	}
+	if n := len(notes); n > 4 {
+		t.Fatal("notification spam", notes)
 	}
 }

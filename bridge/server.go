@@ -70,6 +70,7 @@ type server struct {
 	allowDispatch bool
 	bt            *btLid
 	lb            *lowBat
+	lastReq       atomic.Int64 // unix nanos of the last signed phone request
 	btAvailable   bool
 	settingsPath  string
 	templatesFile string
@@ -161,6 +162,7 @@ func (s *server) guardN(need string, limit int64, h handler) http.HandlerFunc {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		s.lastReq.Store(now.UnixNano())
 		if need == scopeWrite && d.Scope != scopeWrite {
 			s.log.Warn("forbidden", "key", d.ID, "path", r.URL.Path)
 			http.Error(w, "forbidden", http.StatusForbidden)
