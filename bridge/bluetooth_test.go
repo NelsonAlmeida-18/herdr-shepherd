@@ -15,10 +15,10 @@ const profilerJSON = `{"SPBluetoothDataType":[{"device_connected":[
 {"Evil":{"device_address":"x; rm -rf /","device_minorType":"Headphones"}}],
 "device_not_connected":[{"Other":{"device_address":"00:BB:43:B5:BC:B7","device_minorType":"Headphones"}}]}]}`
 
-func TestParseAudio(t *testing.T) {
-	got := parseAudio([]byte(profilerJSON))
-	if len(got) != 1 || got[0].Name != "Buds" || got[0].Addr != "6C:D3:EE:3B:16:86" {
-		t.Fatal("only connected audio devices with a valid address:", got)
+func TestParseDevices(t *testing.T) {
+	got := parseDevices([]byte(profilerJSON))
+	if len(got) != 2 || got[0].Name != "Buds" || got[0].Input || got[1].Name != "Keys" || !got[1].Input {
+		t.Fatal("only connected audio and input devices with a valid address:", got)
 	}
 }
 
@@ -27,7 +27,8 @@ func TestBtLidStep(t *testing.T) {
 	var cut []string
 	b := &btLid{enabled: true, loaded: true, helper: func() string { return "/bin/true" },
 		lidClosed:  func() bool { return closed },
-		audio:      func() []btDev { return []btDev{{"Buds", "6C:D3:EE:3B:16:86"}} },
+		devices:    func() []btDev { return []btDev{{"Buds", "6C:D3:EE:3B:16:86", false}} },
+		external:   func() bool { return false },
 		disconnect: func(a string) error { cut = append(cut, a); return nil }}
 	now := time.Now()
 	if b.step(now); len(cut) != 0 {
@@ -56,6 +57,26 @@ func TestBtLidStep(t *testing.T) {
 	b.helper = func() string { return "" }
 	if b.step(now.Add(100 * time.Second)); len(cut) != 3 {
 		t.Fatal("no helper must do nothing")
+	}
+}
+
+func TestBtLidKeepsInputInClamshell(t *testing.T) {
+	ext := true
+	var cut []string
+	b := &btLid{enabled: true, loaded: true, helper: func() string { return "/bin/true" },
+		lidClosed: func() bool { return true },
+		devices: func() []btDev {
+			return []btDev{{"Buds", "6C:D3:EE:3B:16:86", false}, {"Keys", "DA:6B:14:91:8D:63", true}}
+		},
+		external:   func() bool { return ext },
+		disconnect: func(a string) error { cut = append(cut, a); return nil }}
+	now := time.Now()
+	if b.step(now); len(cut) != 1 || cut[0] != "6C:D3:EE:3B:16:86" {
+		t.Fatal("external display: only the audio device goes", cut)
+	}
+	ext = false
+	if b.step(now.Add(11 * time.Second)); len(cut) != 3 {
+		t.Fatal("no external display: input devices go too", cut)
 	}
 }
 

@@ -12,18 +12,23 @@ import (
 	"time"
 )
 
-// Disconnect Bluetooth audio devices while the Mac's lid is closed, so earbuds fall back to the phone
-// while the bridge keeps running. The capability is on in the Mac config (--bluetooth-lid, default true);
-// whether it acts is a setting the phone toggles, default off, kept in <config>/settings.json.
-// Only audio devices are touched, and only by the address macOS reports for them.
+// Disconnect Bluetooth devices while the Mac's lid is closed, so earbuds, controllers and peripherals fall
+// back to their other hosts while the bridge keeps running. The capability is on in the Mac config
+// (--bluetooth-lid, default true); whether it acts is a setting the phone toggles, default off, kept in
+// <config>/settings.json. Audio devices and gamepads always go; keyboards, mice and trackpads stay while an
+// external display is attached (lid closed on purpose). Phones, tablets and computers are never touched.
 const btRetry = 10 * time.Second // earbuds auto-reconnect to a Mac that is still awake, so re-check while closed
 
 var (
 	btAddrRe   = regexp.MustCompile(`^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$`)
-	btAudioSet = map[string]bool{"Headset": true, "Headphones": true, "Speaker": true, "Loudspeaker": true, "Hands-Free": true, "Portable Audio": true, "Car Audio": true, "HiFi Audio": true, "Microphone": true}
+	btAudioSet = map[string]bool{"Headset": true, "Headphones": true, "Speaker": true, "Loudspeaker": true, "Hands-Free": true, "Portable Audio": true, "Car Audio": true, "HiFi Audio": true, "Microphone": true, "Gamepad": true}
+	btInputSet = map[string]bool{"Keyboard": true, "Mouse": true, "Trackpad": true}
 )
 
-type btDev struct{ Name, Addr string }
+type btDev struct {
+	Name, Addr string
+	Input      bool // keyboard, mouse or trackpad
+}
 
 type btLid struct {
 	mu      sync.Mutex
@@ -33,7 +38,8 @@ type btLid struct {
 	closed  bool
 
 	lidClosed  func() bool
-	audio      func() []btDev
+	devices    func() []btDev
+	external   func() bool // an external display is attached
 	disconnect func(addr string) error
 	helper     func() string // path of blueutil, "" when missing
 }
@@ -73,8 +79,30 @@ func lidClosedMac() bool {
 	return strings.Contains(run("ioreg", "-r", "-k", "AppleClamshellState", "-d", "4"), `"AppleClamshellState" = Yes`)
 }
 
-// parseAudio picks the connected audio devices out of `system_profiler SPBluetoothDataType -json`.
-func parseAudio(raw []byte) []btDev {
+// externalDisplayMac reports whether a non-built-in display is attached.
+func externalDisplayMac() bool {
+	var d struct {
+		G []struct {
+			N []struct {
+				C string `json:"spdisplays_connection_type"`
+			} `json:"spdisplays_ndrvs"`
+		} `json:"SPDisplaysDataType"`
+	}
+	if json.Unmarshal([]byte(run("system_profiler", "SPDisplaysDataType", "-json")), &d) != nil {
+		return false
+	}
+	for _, g := range d.G {
+		for _, n := range g.N {
+			if n.C != "spdisplays_internal" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// parseDevices picks the connected devices we may release out of `system_profiler SPBluetoothDataType -json`.
+func parseDevices(raw []byte) []btDev {
 	var d struct {
 		P []struct {
 			Connected []map[string]struct {
@@ -90,8 +118,8 @@ func parseAudio(raw []byte) []btDev {
 	for _, p := range d.P {
 		for _, m := range p.Connected {
 			for name, v := range m {
-				if btAudioSet[v.Minor] && btAddrRe.MatchString(v.Addr) {
-					out = append(out, btDev{name, v.Addr})
+				if (btAudioSet[v.Minor] || btInputSet[v.Minor]) && btAddrRe.MatchString(v.Addr) {
+					out = append(out, btDev{name, v.Addr, btInputSet[v.Minor]})
 				}
 			}
 		}
@@ -100,10 +128,10 @@ func parseAudio(raw []byte) []btDev {
 }
 
 func newBtLid() *btLid {
-	b := &btLid{lidClosed: lidClosedMac, helper: blueutilPath}
-	b.audio = func() []btDev {
+	b := &btLid{lidClosed: lidClosedMac, helper: blueutilPath, external: externalDisplayMac}
+	b.devices = func() []btDev {
 		out, _ := exec.Command("system_profiler", "SPBluetoothDataType", "-json").Output()
-		return parseAudio(out)
+		return parseDevices(out)
 	}
 	b.disconnect = func(addr string) error {
 		return exec.Command(b.helper(), "--disconnect", addr).Run()
@@ -126,7 +154,19 @@ func (b *btLid) step(now time.Time) []btDev {
 	}
 	b.closed, b.last = true, now
 	var done []btDev
-	for _, d := range b.audio() {
+	devs, ext := b.devices(), -1
+	for _, d := range devs {
+		if d.Input {
+			if ext < 0 {
+				ext = 0
+				if b.external() {
+					ext = 1
+				}
+			}
+			if ext == 1 {
+				continue
+			}
+		}
 		if b.disconnect(d.Addr) == nil {
 			done = append(done, d)
 		}
