@@ -77,6 +77,7 @@ func main() {
 	allowAuto := fs.Bool("allow-autoapprove", false, "let a paired phone turn on timed auto-approve of low-risk (read-only command) prompts; off unless you opt in here")
 	allowDispatch := fs.Bool("allow-dispatch", false, "let a paired phone start agents in new git worktrees from the templates in "+templatesPath()+"; off unless you opt in here")
 	btLidFlag := fs.Bool("bluetooth-lid", true, "allow the phone to turn on disconnecting Bluetooth audio devices while the lid is closed (needs `brew install blueutil`; the phone setting itself starts off)")
+	idleSleep := fs.Duration("idle-sleep", 15*time.Minute, "on battery power, sleep the Mac after this long with no working agents, nobody at the keyboard and no phone request; 0 disables (needs the install-guard sudoers rule while sleep is disabled)")
 	lowBattery := fs.Int("low-battery", 25, "at this battery percent on battery power, let working agents finish, then sleep the Mac (warns at +10%; push alerts need --ntfy); 0 disables")
 	fs.Parse(os.Args[1:])
 	if *ntfy != "" {
@@ -118,7 +119,7 @@ func main() {
 		go s.watch(*ntfy, *ntfyDone, *ntfyAlways, 3*time.Second)
 	}
 	if *lowBattery > 0 {
-		s.lb = &lowBat{threshold: *lowBattery}
+		s.lb = &lowBat{threshold: *lowBattery, idleAfter: *idleSleep, grace: 2 * time.Minute}
 		go s.lowBatLoop(s.lb, *ntfy, 30*time.Second)
 	}
 	if *keepAwake {
