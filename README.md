@@ -49,7 +49,7 @@ The script downloads the release for your platform, verifies its SHA-256, instal
 | Platform | How |
 |---|---|
 | Android | Download `herdr-shepherd_vX.Y.Z.apk` from [Releases](../../releases), allow installs from your browser, open it. Updates install over the top (same signing key). |
-| iOS | Not on the App Store yet. Build it with your own free Apple ID, see [ios/README.md](ios/README.md). A free certificate lasts 7 days. |
+| iOS | Not on the App Store. Easiest: install [AltStore](https://altstore.io) (or SideStore) and add the source `https://github.com/NelsonAlmeida-18/herdr-shepherd/releases/latest/download/altstore.json`. Every release ships an unsigned `.ipa`; AltStore signs it with your own free Apple ID, refreshes it before the 7-day certificate expires and offers each new version as an update. Or build it yourself with Xcode, see [ios/README.md](ios/README.md). |
 
 Open the app, scan the QR code from `herdr-bridge pair`, confirm the computer. The phone creates its keys on-device and sends only the public halves.
 
