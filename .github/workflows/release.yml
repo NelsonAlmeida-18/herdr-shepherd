@@ -70,13 +70,37 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: android-apk, path: herdr-shepherd_*.apk }
 
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build
+        working-directory: ios/App
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          IFS=. read -r a b c <<< "${v%%-*}"
+          DEVELOPMENT_TEAM= xcodegen generate
+          xcodebuild -project HerdrMobileApp.xcodeproj -scheme HerdrMobileApp -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            MARKETING_VERSION=$v CURRENT_PROJECT_VERSION=$((a*10000 + b*100 + c)) build | tail -5
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/HerdrMobileApp.app Payload/
+          zip -qry "../../herdr-shepherd_${GITHUB_REF_NAME}.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: ios-ipa, path: herdr-shepherd_*.ipa }
+
   publish:
-    needs: [bridge, android]
+    needs: [bridge, android, ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: assets, merge-multiple: true }
+      - name: AltStore source
+        run: python3 ios/altstore-source.py "$GITHUB_REF_NAME" assets/herdr-shepherd_${GITHUB_REF_NAME}.ipa "$GITHUB_REPOSITORY" > assets/altstore.json
       - name: Checksums
         working-directory: assets
         run: sha256sum * > SHA256SUMS.txt
