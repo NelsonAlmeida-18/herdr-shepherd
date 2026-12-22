@@ -111,9 +111,9 @@ A Mac kept awake with the lid closed runs its battery flat, because macOS has no
 
 `pmset sleepnow` is refused while `SleepDisabled` is 1 (Vorssaint-style keep-awake, `pmset disablesleep 1`). Run once: `sudo herdr-bridge install-guard`. It writes `/etc/sudoers.d/herdr-bridge`, validated with `visudo -cf`, letting your user run exactly `pmset sleepnow` and `pmset disablesleep 0|1` as root, nothing else. The bridge turns SleepDisabled off to sleep and back on when you charge or plug in. `--remove` undoes it; `herdr-bridge doctor` shows whether it is installed. Once it has slept the Mac, nothing can wake it remotely: open the lid or plug in.
 
-### Bluetooth earbuds and the lid
+### Bluetooth devices and the lid
 
-Closing the lid doesn't stop earbuds from staying connected to a Mac that is kept awake. `brew install blueutil`, and the app gets a setting **Disconnect Bluetooth when the lid closes** (off by default; the Mac config allows it, `--bluetooth-lid=false` removes it). When on, the bridge disconnects connected **audio** devices (headsets, headphones, speakers; never keyboards or mice) when it sees the lid closed, and re-checks every 10 s while closed because earbuds auto-reconnect. They are not re-connected for you when the lid opens; they reconnect as usual. Unverified: macOS may ask Bluetooth permission for the launchd-run bridge the first time.
+Closing the lid doesn't stop earbuds (or controllers, keyboards, mice) from staying connected to a Mac that is kept awake. `brew install blueutil`, and the app gets a setting **Disconnect Bluetooth when the lid closes** (off by default; the Mac config allows it, `--bluetooth-lid=false` removes it). When on, the bridge disconnects connected **audio devices and gamepads** when it sees the lid closed, and **keyboards, mice and trackpads** too unless an external display is attached (a closed-lid clamshell setup, where you're still typing). Phones, tablets and computers are never touched. It re-checks every 10 s while closed because devices auto-reconnect. They are not re-connected for you when the lid opens; they reconnect as usual. Unverified: macOS may ask Bluetooth permission for the launchd-run bridge the first time.
 
 ### Sleep and the lid
 
