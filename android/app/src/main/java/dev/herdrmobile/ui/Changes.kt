@@ -280,7 +280,7 @@ private fun DiffCard(d: FileDiff, reviewed: Boolean?, canWrite: Boolean, onRevie
             Text(d.path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("+${d.additions}", color = Status.Done.color, style = MaterialTheme.typography.labelMedium)
             Text("−${d.deletions}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
-            Text("View", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onOpen).padding(4.dp))
+            TextButton(onClick = onOpen) { Text("View") }
         }
         if (expanded) Box(Modifier.horizontalScroll(rememberScrollState())) {
             Column(Modifier.padding(bottom = 8.dp)) {

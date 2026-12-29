@@ -41,7 +41,7 @@ struct SecurityView: View {
                         Text("\((e.time ?? "").prefix(19).replacingOccurrences(of: "T", with: " "))  \(e.key ?? "")")
                         Text("\(e.method.map { "\($0) \(e.path ?? "")" } ?? e.msg)  \(e.status.map(String.init) ?? "")")
                     }
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle((e.status ?? 200) >= 400 || e.msg == "panic" ? Color.red : Color.primary)
                 }
             }
