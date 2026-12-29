@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Difference
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Lock
@@ -35,8 +35,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +71,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -125,7 +125,7 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
     }
 
     suspend fun load() {
-        try { screen = client.screen(paneId, lines); updated = System.currentTimeMillis(); problem = null }
+        try { screen = client.screen(paneId, lines); updated = System.currentTimeMillis(); problem = null; model.markRead(paneId) }
         catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
     }
 
@@ -182,9 +182,10 @@ fun AgentDetailScreen(model: AppModel, paneId: String, onBack: () -> Unit, onCha
                                 Text("Send: " + draft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                        KeyBar(enabled = screen != null && !gone && !busy, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })
                         Composer(draft, { draft = it }, busy, status == Status.Working, enabled = screen != null && !gone, dictation = dictation,
                             uploading = uploading, onAttach = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            onSend = { send(text = draft) }, onKey = { send(listOf(it)) }, onStop = { confirmStop = true })
+                            onSend = { send(text = draft) }, onStop = { confirmStop = true })
                         UnlockChip()
                     }
                 }
@@ -330,18 +331,8 @@ private fun AnswerRow(enabled: Boolean, onNo: () -> Unit, onYes: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, working: Boolean, enabled: Boolean, dictation: Dictation?,
-                     uploading: Boolean, onAttach: () -> Unit, onSend: () -> Unit, onKey: (String) -> Unit, onStop: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+                     uploading: Boolean, onAttach: () -> Unit, onSend: () -> Unit, onStop: () -> Unit) {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Column {
-            IconButton(onClick = { menu = true }, enabled = enabled && !busy) { Icon(Icons.Filled.Keyboard, contentDescription = "More keys") }
-            DropdownMenu(menu, { menu = false }) {
-                listOf("Return" to "enter", "Escape" to "esc", "Choose 1" to "1", "Choose 2" to "2", "Choose 3" to "3", "Up" to "up", "Down" to "down", "Tab" to "tab").forEach { (label, key) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onKey(key) })
-                }
-                DropdownMenuItem(text = { Text("Interrupt (Ctrl-C)", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onStop() })
-            }
-        }
         if (uploading) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
         else IconButton(onClick = onAttach, enabled = enabled && !busy) { Icon(Icons.Filled.AttachFile, contentDescription = "Attach image") }
         if (working) IconButton(onClick = onStop, enabled = enabled) { Icon(Icons.Filled.Stop, contentDescription = "Stop the agent", tint = MaterialTheme.colorScheme.error) }
@@ -358,6 +349,18 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, busy: Boolean, wo
         }
         if (busy) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
         else IconButton(onClick = onSend, enabled = enabled && draft.isNotBlank()) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = MaterialTheme.colorScheme.primary) }
+    }
+}
+
+/** Always-visible terminal keys. Only keys the bridge allowlists; Ctrl-C asks first. */
+@Composable
+private fun KeyBar(enabled: Boolean, onKey: (String) -> Unit, onStop: () -> Unit) {
+    val keys = listOf("Esc" to "esc", "Tab" to "tab", "⇧Tab" to "shift+tab", "←" to "left", "↓" to "down", "↑" to "up", "→" to "right", "⏎" to "enter", "1" to "1", "2" to "2", "3" to "3")
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((label, key) in keys) OutlinedButton(onClick = { onKey(key) }, enabled = enabled, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = "Key $label" }) { Text(label, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
+        OutlinedButton(onClick = onStop, enabled = enabled, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 40.dp).semantics { contentDescription = "Interrupt, Control C" },
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("^C", fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
     }
 }
 

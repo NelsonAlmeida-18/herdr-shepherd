@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import dev.herdrmobile.bridge.Agent
 import dev.herdrmobile.bridge.BridgeClient
 import dev.herdrmobile.bridge.BridgeException
+import dev.herdrmobile.bridge.Inbox
 import dev.herdrmobile.bridge.Pairing
 import dev.herdrmobile.bridge.PairingOffer
 import dev.herdrmobile.bridge.Status
@@ -56,6 +57,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val questions = mutableStateMapOf<String, String>()
     private val questionAt = mutableMapOf<String, Long>()
     private var loop: Job? = null
+
+    var inbox by mutableStateOf(Inbox(prefs.getStringSet("unread", null).orEmpty(), prefs.getStringSet("pinned", null).orEmpty())); private set
+    private fun saveInbox(i: Inbox) {
+        inbox = i
+        prefs.edit().putStringSet("unread", i.unread).putStringSet("pinned", i.pinned).apply()
+    }
+    fun markRead(id: String) { if (id in inbox.unread) saveInbox(inbox.markRead(id)) }
+    fun togglePin(id: String) = saveInbox(inbox.togglePin(id))
+
+    /** Swipe action: Esc without opening the agent, so the revision is read just before sending. */
+    suspend fun escape(pane: String) {
+        val c = client ?: return
+        c.sendKeys(listOf("esc"), pane, c.screen(pane, 1).revision)
+        refresh()
+    }
 
     init { configure() }
 
@@ -122,6 +138,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val c = client ?: return
         try {
             agents = c.agents(); loaded = true
+            inbox.update(agents).let { if (it != inbox) saveInbox(it) }
             if (link is Link.Offline) link = Link.Live
         } catch (e: CancellationException) { throw e } catch (e: Exception) { link = Link.Offline(e.friendly()); return }
         terminals = runCatching { c.terminals() }.getOrDefault(emptyList())

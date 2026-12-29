@@ -19,7 +19,8 @@ phone app ──HTTPS over Tailscale──▶ herdr-bridge (loopback) ──unix
 ## What you can do
 
 - See every agent and which ones need you, with the question they are asking.
-- Answer with the agent's **own options** ("Yes", "Yes, and don't ask again", "No") or type a message.
+- Work through an **Inbox**: needs you, done, working, idle; unread dots; swipe right to pin or mark read, swipe left to send Esc.
+- Answer with the agent's **own options** ("Yes", "Yes, and don't ask again", "No") or type a message, with an always-visible key bar (Esc, Tab, arrows, Enter, 1-3, Ctrl-C).
 - Read the live screen, the chat history, the git diff and the files an agent changed (images, markdown, HTML with JS off).
 - Dictate a message with the mic button. Recognition is on-device only (audio never leaves the phone) and after you stop speaking a one-tap **Send** button shows what was heard. Nothing is sent until you tap it.
 - **Review like a PR:** tick files off as reviewed, comment on a diff line (sent to the agent as a prompt), browse what each agent turn changed, and see a merge-readiness card (CI, unresolved review threads, open to-dos) for the branch's pull request.

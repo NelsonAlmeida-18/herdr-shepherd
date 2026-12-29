@@ -87,6 +87,7 @@ struct AgentDetailView: View {
                         Label("Send: \(draft)", systemImage: "paperplane.fill").lineLimit(1).frame(maxWidth: .infinity, minHeight: 32)
                     }.buttonStyle(.borderedProminent)
                 }
+                KeyBar(send: { send([$0]) }, interrupt: { confirmInterrupt = true })
                 composer
                 AutoApproveControl(agent: agent)
                 unlockChip
@@ -121,7 +122,6 @@ struct AgentDetailView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            keysMenu
             if current.agentStatus == .working {
                 Button { confirmInterrupt = true } label: {
                     Label("Stop the agent", systemImage: "stop.circle.fill").labelStyle(.iconOnly).font(.title).foregroundStyle(.red)
@@ -152,24 +152,6 @@ struct AgentDetailView: View {
         }
     }
 
-    private var keysMenu: some View {
-        Menu {
-            Button("Return", systemImage: "return") { send(["enter"]) }
-            Button("Escape", systemImage: "escape") { send(["esc"]) }
-            Divider()
-            ForEach(["1", "2", "3"], id: \.self) { k in Button("Choose \(k)", systemImage: "\(k).circle") { send([k]) } }
-            Divider()
-            Button("Up", systemImage: "arrow.up") { send(["up"]) }
-            Button("Down", systemImage: "arrow.down") { send(["down"]) }
-            Button("Tab", systemImage: "arrow.right.to.line") { send(["tab"]) }
-            Divider()
-            Button("Interrupt (Ctrl-C)", systemImage: "stop.circle", role: .destructive) { confirmInterrupt = true }
-        } label: {
-            Label("More keys", systemImage: "keyboard").labelStyle(.iconOnly).font(.title3)
-                .frame(width: 44, height: 44)
-        }
-    }
-
     /// Shows the Face ID window the user opened, with a way to close it early.
     private var unlockChip: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -189,7 +171,7 @@ struct AgentDetailView: View {
         guard let client = model.client else { return }
         do {
             let s = try await client.screen(agent.paneId, lines: lines)
-            screen = s; updated = Date()
+            screen = s; updated = Date(); model.markRead(agent.id)
             if problem != nil, !busy { problem = nil }
         } catch { problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription }
     }

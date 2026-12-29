@@ -31,6 +31,11 @@ public final class AppModel {
     public private(set) var questions: [String: String] = [:]
     @ObservationIgnored private var questionFetchedAt: [String: Date] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
+    public private(set) var inbox: Inbox = {
+        UserDefaults.standard.data(forKey: "inbox").flatMap { try? JSONDecoder().decode(Inbox.self, from: $0) } ?? Inbox()
+    }() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(inbox), forKey: "inbox") }
+    }
 
     public static let urlKey = "bridgeURL"
 
@@ -82,6 +87,7 @@ public final class AppModel {
     public func refresh() async {
         guard let client else { return }
         do { agents = try await client.agents(); loaded = true
+            inbox.update(agents)
             if case .offline = link { link = .live } } catch {
             link = .offline((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             return
@@ -92,6 +98,16 @@ public final class AppModel {
             battery = try? await client.battery()
         }
         await refreshQuestions(client)
+    }
+
+    public func markRead(_ id: String) { if inbox.unread.contains(id) { inbox.markRead(id) } }
+    public func togglePin(_ id: String) { inbox.togglePin(id) }
+
+    /// Swipe action: Esc without opening the agent, so the revision is read just before sending.
+    public func escape(_ pane: String) async throws {
+        guard let client else { return }
+        try await client.sendKeys(["esc"], pane: pane, revision: try await client.screen(pane, lines: 1).revision)
+        await refresh()
     }
 
     private func refreshQuestions(_ client: BridgeClient) async {

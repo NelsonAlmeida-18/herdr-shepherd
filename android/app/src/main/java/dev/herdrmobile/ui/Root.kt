@@ -22,7 +22,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Button
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,8 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.herdrmobile.AppModel
 import dev.herdrmobile.Link
+import dev.herdrmobile.friendly
 import dev.herdrmobile.bridge.Agent
 import dev.herdrmobile.bridge.DispatchTemplate
 import kotlinx.coroutines.CancellationException
@@ -124,11 +127,13 @@ fun AgentListScreen(model: AppModel, onAgent: (String) -> Unit, onTerminal: (Str
         val c = model.client ?: return@LaunchedEffect
         if (live) try { templates = c.dispatchTemplates().let { if (it.available) it.templates else emptyList() } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
     }
+    var escError by remember { mutableStateOf<String?>(null) }
     val groups = listOf(
         Triple("Needs you", Status.Blocked, model.agents.filter { it.status == Status.Blocked }),
+        Triple("Done", Status.Done, model.agents.filter { it.status == Status.Done }),
         Triple("Working", Status.Working, model.agents.filter { it.status == Status.Working }),
-        Triple("Idle", Status.Idle, model.agents.filter { it.status !in setOf(Status.Blocked, Status.Working) }),
-    ).filter { it.third.isNotEmpty() }
+        Triple("Idle", Status.Idle, model.agents.filter { it.status !in setOf(Status.Blocked, Status.Done, Status.Working) }),
+    ).map { Triple(it.first, it.second, model.inbox.sorted(it.third)) }.filter { it.third.isNotEmpty() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -148,9 +153,14 @@ fun AgentListScreen(model: AppModel, onAgent: (String) -> Unit, onTerminal: (Str
             LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (model.link as? Link.Offline)?.let { item { Banner(it.reason) } }
                 model.battery?.warning?.let { item { Banner(it) } }
+                escError?.let { item { Banner(it) } }
                 for ((title, status, list) in groups) {
                     item(key = "h-$title") { SectionHeader(title, list.size, status) }
-                    items(list, key = { it.paneId }) { a -> AgentRow(a, model.questions[a.paneId]) { onAgent(a.paneId) } }
+                    items(list, key = { it.paneId }) { a ->
+                        SwipeRow(model, a, onError = { escError = it }) {
+                            AgentRow(a, model.questions[a.paneId], unread = a.paneId in model.inbox.unread, pinned = a.paneId in model.inbox.pinned) { onAgent(a.paneId) }
+                        }
+                    }
                 }
                 if (model.terminals.isNotEmpty()) {
                     item(key = "h-term") { SectionHeader("Terminals · read-only", model.terminals.size, null) }
@@ -189,19 +199,47 @@ private fun SectionHeader(title: String, count: Int, status: Status?) {
     }
 }
 
+/** Swipe right: pin or unpin (and mark read). Swipe left: send Esc. Both snap back. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AgentRow(a: Agent, question: String?, onClick: () -> Unit) {
+private fun SwipeRow(model: AppModel, a: Agent, onError: (String?) -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val canEsc = model.client?.canWrite == true
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        when (v) {
+            SwipeToDismissBoxValue.StartToEnd -> { model.togglePin(a.paneId); model.markRead(a.paneId) }
+            SwipeToDismissBoxValue.EndToStart -> if (canEsc) scope.launch {
+                try { model.escape(a.paneId); onError(null) } catch (e: CancellationException) { throw e } catch (e: Exception) { onError("Esc not sent: " + e.friendly()) }
+            }
+            else -> {}
+        }
+        false
+    })
+    SwipeToDismissBox(state, enableDismissFromEndToStart = canEsc, backgroundContent = {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 20.dp),
+            contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart) {
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Text("Esc", fontWeight = FontWeight.SemiBold)
+            else Icon(Icons.Filled.PushPin, contentDescription = if (a.paneId in model.inbox.pinned) "Unpin" else "Pin")
+        }
+    }, content = { content() })
+}
+
+@Composable
+private fun AgentRow(a: Agent, question: String?, unread: Boolean, pinned: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick).padding(14.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${a.displayName}, ${a.status.label}" },
+            .clickable(onClick = onClick).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (unread) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent))
             StatusGlyph(a.status)
             Column(Modifier.weight(1f)) {
-                Text(a.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(a.folder, a.status.label).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(a.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (pinned) Icon(Icons.Filled.PushPin, contentDescription = "Pinned", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Text(listOfNotNull(a.folder, a.status.label, if (unread) "unread" else null).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
         if (a.status == Status.Blocked && !question.isNullOrBlank()) {

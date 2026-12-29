@@ -9,7 +9,7 @@ public struct AgentListView: View {
 
     public init() {}
 
-    private func group(_ s: Set<AgentStatus>) -> [Agent] { model.agents.filter { s.contains($0.agentStatus) } }
+    private func group(_ s: Set<AgentStatus>) -> [Agent] { model.inbox.sorted(model.agents.filter { s.contains($0.agentStatus) }) }
     private var blockedCount: Int { group([.blocked]).count }
 
     public var body: some View {
@@ -21,8 +21,9 @@ public struct AgentListView: View {
                 Section { Label(w, systemImage: "battery.25percent").foregroundStyle(.orange) }
             }
             section("Needs you", .blocked, group([.blocked]))
+            section("Done", .done, group([.done]))
             section("Working", .working, group([.working]))
-            section("Idle", .idle, group([.done, .idle, .unknown]))
+            section("Idle", .idle, group([.idle, .unknown]))
             if !model.terminals.isEmpty {
                 Section {
                     ForEach(model.terminals) { t in
@@ -71,8 +72,15 @@ public struct AgentListView: View {
         }
         .safeAreaInset(edge: .bottom) { ConnectionPill().padding(.bottom, 8) }
         .sensoryFeedback(.warning, trigger: blockedCount) { old, new in new > old }
+        .alert("Esc not sent", isPresented: .init(get: { escError != nil }, set: { if !$0 { escError = nil } })) {} message: { Text(escError ?? "") }
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
         .sheet(isPresented: $showNew) { NewAgentSheet(templates: templates) }
+    }
+
+    @State private var escError: String?
+
+    private func esc(_ pane: String) async {
+        do { try await model.escape(pane) } catch { escError = (error as? LocalizedError)?.errorDescription ?? "Couldn't send Esc." }
     }
 
     /// Hidden unless the Mac opted in and has at least one template.
@@ -85,7 +93,22 @@ public struct AgentListView: View {
         if !agents.isEmpty {
             Section {
                 ForEach(agents) { a in
-                    NavigationLink(value: a) { AgentRow(agent: a, question: model.questions[a.id]) }
+                    NavigationLink(value: a) {
+                        AgentRow(agent: a, question: model.questions[a.id], unread: model.inbox.unread.contains(a.id), pinned: model.inbox.pinned.contains(a.id))
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { model.togglePin(a.id) } label: {
+                            model.inbox.pinned.contains(a.id) ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+                        }.tint(.orange)
+                        if model.inbox.unread.contains(a.id) {
+                            Button { model.markRead(a.id) } label: { Label("Mark read", systemImage: "envelope.open") }.tint(.blue)
+                        }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        if model.client?.canWrite == true {
+                            Button { Task { await esc(a.id) } } label: { Label("Esc", systemImage: "escape") }.tint(.gray)
+                        }
+                    }
                 }
             } header: {
                 HStack {
@@ -130,15 +153,20 @@ struct ConnectionPill: View {
 struct AgentRow: View {
     let agent: Agent
     let question: String?
+    var unread = false
+    var pinned = false
 
     private var subtitle: String { (agent.title?.isEmpty == false ? agent.title : agent.folder) ?? agent.paneId }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
+            Circle().fill(unread ? Color.accentColor : .clear).frame(width: 8, height: 8).padding(.top, 8)
+                .accessibilityHidden(true)
             StatusGlyph(status: agent.agentStatus)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(agent.displayName).font(.headline)
+                    if pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.orange).accessibilityLabel("Pinned") }
                     Spacer(minLength: 8)
                     if agent.agentStatus != .blocked {
                         Text(agent.agentStatus.label).font(.footnote).foregroundStyle(.secondary)
@@ -163,5 +191,6 @@ struct AgentRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(unread ? "Unread" : "")
     }
 }
