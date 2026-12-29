@@ -9,6 +9,25 @@ import Testing
         return (try BridgeClient(base: URL(string: s)!, reader: signer, writer: signer), signer)
     }
 
+    @Test func inboxMarksNewlyBlockedOrDoneUnread() throws {
+        func ag(_ id: String, _ st: AgentStatus) -> Agent {
+            try! JSONDecoder().decode(Agent.self, from: Data(#"{"paneId":"\#(id)","agentStatus":"\#(st.rawValue)"}"#.utf8))
+        }
+        var box = Inbox()
+        box.update([ag("a", .blocked), ag("b", .working)])
+        #expect(box.unread.isEmpty) // first sighting is quiet
+        box.update([ag("a", .blocked), ag("b", .done)])
+        #expect(box.unread == ["b"])
+        box.update([ag("a", .working), ag("b", .done)])
+        box.update([ag("a", .blocked), ag("b", .done)])
+        #expect(box.unread == ["a", "b"])
+        box.markRead("a"); box.togglePin("b")
+        #expect(box.unread == ["b"])
+        #expect(box.sorted([ag("a", .idle), ag("b", .idle), ag("c", .idle)]).map(\.id) == ["b", "a", "c"])
+        box.update([ag("a", .blocked)]) // b is gone
+        #expect(box.unread.isEmpty && box.pinned.isEmpty)
+    }
+
     @Test func parsesUnifiedDiff() {
         let d = "diff --git a/x/a.txt b/x/a.txt\nindex 1..2 100644\n--- a/x/a.txt\n+++ b/x/a.txt\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n+more\ndiff --git a/b.md b/b.md\nnew file mode 100644\n--- /dev/null\n+++ b/b.md\n@@ -0,0 +1 @@\n+# hi"
         let f = parseDiff(d)

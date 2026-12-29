@@ -7,7 +7,9 @@ import dev.herdrmobile.bridge.BridgeException
 import dev.herdrmobile.bridge.BluetoothLid
 import dev.herdrmobile.bridge.BridgeJson
 import dev.herdrmobile.bridge.SettingsReply
+import dev.herdrmobile.bridge.Agent
 import dev.herdrmobile.bridge.DispatchTemplates
+import dev.herdrmobile.bridge.Inbox
 import dev.herdrmobile.bridge.MergeStatus
 import dev.herdrmobile.bridge.NotesReply
 import dev.herdrmobile.bridge.Readiness
@@ -122,5 +124,20 @@ class FeaturesTest {
     @Test fun notesDecode() {
         val r = BridgeJson.decodeFromString<NotesReply>("""{"notes":[{"id":"ab12","time":"2026-12-18T17:30:00Z","text":"flaky test","from":"pc"}]}""")
         assertEquals("pc", r.notes.single().from)
+    }
+
+    @Test fun inboxMarksNewlyBlockedOrDoneUnread() {
+        fun ag(id: String, st: String) = Agent(paneId = id, agentStatus = st)
+        var box = Inbox().update(listOf(ag("a", "blocked"), ag("b", "working")))
+        assertTrue(box.unread.isEmpty()) // first sighting is quiet
+        box = box.update(listOf(ag("a", "blocked"), ag("b", "done")))
+        assertEquals(setOf("b"), box.unread)
+        box = box.update(listOf(ag("a", "working"), ag("b", "done"))).update(listOf(ag("a", "blocked"), ag("b", "done")))
+        assertEquals(setOf("a", "b"), box.unread)
+        box = box.markRead("a").togglePin("b")
+        assertEquals(setOf("b"), box.unread)
+        assertEquals(listOf("b", "a", "c"), box.sorted(listOf(ag("a", "idle"), ag("b", "idle"), ag("c", "idle"))).map { it.paneId })
+        box = box.update(listOf(ag("a", "blocked")))
+        assertTrue(box.unread.isEmpty() && box.pinned.isEmpty())
     }
 }
